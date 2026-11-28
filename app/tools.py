@@ -27,9 +27,37 @@ def _today() -> date:
     return date.fromisoformat(pinned) if pinned else date.today()
 
 
+_DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2",
+                "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
+                "eight": "8", "nine": "9"}
+_REPEAT_WORDS = {"double": 2, "triple": 3}
+
+
+def spoken_to_digits(text: str) -> str:
+    """Turn what the caller said into digits, deterministically.
+
+    The LLM passes the caller's words through unchanged; we convert here, because
+    small models often duplicate or drop digits when converting words themselves
+    ("four eight two one three" came back as 482113 in a real call).
+    Handles: "four eight two one three", "48 213", "#48213", "double seven", "oh".
+    """
+    out: list[str] = []
+    repeat = 1
+    for tok in re.findall(r"[a-z]+|\d+", str(text or "").lower()):
+        if tok in _REPEAT_WORDS:
+            repeat = _REPEAT_WORDS[tok]
+            continue
+        digit = tok if tok.isdigit() else _DIGIT_WORDS.get(tok)
+        if digit is None:
+            repeat = 1  # filler words like "it's", "um" are ignored
+            continue
+        out.append(digit[0] * repeat + digit[1:] if repeat > 1 else digit)
+        repeat = 1
+    return "".join(out)
+
+
 def _clean_order_id(order_id: str) -> str:
-    # Callers say "four eight two one three" and STT may return "48 213" or "#48213".
-    return re.sub(r"\D", "", str(order_id or ""))
+    return spoken_to_digits(order_id)
 
 
 def lookup_order(order_id: str) -> dict[str, Any]:
@@ -37,7 +65,9 @@ def lookup_order(order_id: str) -> dict[str, Any]:
     oid = _clean_order_id(order_id)
     order = _STORE["orders"].get(oid)
     if not order:
-        return {"found": False, "order_id": oid, "message": "No order with that number."}
+        # Return what we searched for so the agent can read it back to the caller.
+        return {"found": False, "searched_for": oid, "digit_count": len(oid),
+                "message": "No order with that number. Order numbers have 5 digits."}
     return {
         "found": True,
         "order_id": oid,
@@ -50,6 +80,29 @@ def lookup_order(order_id: str) -> dict[str, Any]:
         "eta": order["eta"],
         "carrier": order["carrier"],
     }
+
+
+def find_orders_by_phone(phone_last4: str, name: str) -> dict[str, Any]:
+    """Find a caller's orders when they don't know the order number.
+
+    Requires both the last four phone digits and a name match, so one guessed
+    detail cannot reveal someone else's order.
+    """
+    last4 = spoken_to_digits(phone_last4)
+    first_words = {w for w in re.findall(r"[a-z]+", (name or "").lower()) if len(w) > 1}
+    matches = []
+    for oid, order in _STORE["orders"].items():
+        if order["phone_last4"] != last4:
+            continue
+        customer_words = set(order["customer"].lower().split())
+        # Loose match: STT mangles names ("Priyas Emma" for "Priya Sharma"), so accept
+        # any name word that shares its first 4 letters with the customer's name.
+        if any(w[:4] == c[:4] for w in first_words for c in customer_words):
+            matches.append({"order_id": oid, "status": order["status"],
+                            "items": [i["name"] for i in order["items"]], "ordered_on": order["ordered_on"]})
+    if not matches:
+        return {"found": False, "message": "No orders match that phone number and name."}
+    return {"found": True, "orders": matches}
 
 
 def check_return_eligibility(order_id: str, today: date | None = None) -> dict[str, Any]:
@@ -144,6 +197,7 @@ TOOL_FUNCTIONS = {
     "check_return_eligibility": check_return_eligibility,
     "initiate_return": initiate_return,
     "cancel_order": cancel_order,
+    "find_orders_by_phone": find_orders_by_phone,
     "product_info": product_info,
     "get_policy": get_policy,
     "escalate_to_human": escalate_to_human,
@@ -151,13 +205,15 @@ TOOL_FUNCTIONS = {
 
 TOOL_SCHEMAS = [
     {"name": "lookup_order", "description": "Look up an order's status, items, ship and delivery dates.",
-     "input_schema": {"type": "object", "properties": {"order_id": {"type": "string", "description": "Order number, digits only"}}, "required": ["order_id"]}},
+     "input_schema": {"type": "object", "properties": {"order_id": {"type": "string", "description": "Order number exactly as the caller said it, words or digits. Do not convert it yourself."}}, "required": ["order_id"]}},
     {"name": "check_return_eligibility", "description": "Check if an order can be returned under policy. Call before promising any return or refund.",
      "input_schema": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]}},
     {"name": "initiate_return", "description": "Start a return after the customer confirms they want it.",
      "input_schema": {"type": "object", "properties": {"order_id": {"type": "string"}, "reason": {"type": "string"}}, "required": ["order_id", "reason"]}},
     {"name": "cancel_order", "description": "Cancel an order that has not shipped, after the customer confirms.",
      "input_schema": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]}},
+    {"name": "find_orders_by_phone", "description": "Find orders when the caller doesn't know the order number. Needs the last four digits of their phone number and their name.",
+     "input_schema": {"type": "object", "properties": {"phone_last4": {"type": "string", "description": "As the caller said it"}, "name": {"type": "string"}}, "required": ["phone_last4", "name"]}},
     {"name": "product_info", "description": "Search rugs by material, name, or price, e.g. 'wool under 2000'.",
      "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
     {"name": "get_policy", "description": "Get the store's full return, refund, shipping and cancellation policy.",

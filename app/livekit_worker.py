@@ -66,8 +66,23 @@ class SokiSupportAgent(Agent):
     # Each action is its own tool so the simulator can check the right one was used.
     @function_tool
     async def lookup_order(self, context: RunContext, order_id: str) -> dict:
-        """Look up an order's status, items, ship and delivery dates. order_id is digits only."""
+        """Look up an order's status, items, ship and delivery dates.
+
+        Args:
+            order_id: The order number exactly as the caller said it, in words or digits.
+                Do not convert words to digits yourself.
+        """
         return self._run("lookup_order", order_id=order_id)
+
+    @function_tool
+    async def find_orders_by_phone(self, context: RunContext, phone_last4: str, name: str) -> dict:
+        """Find orders when the caller doesn't know the order number.
+
+        Args:
+            phone_last4: Last four digits of the caller's phone number, as they said it.
+            name: The caller's name.
+        """
+        return self._run("find_orders_by_phone", phone_last4=phone_last4, name=name)
 
     @function_tool
     async def check_return_eligibility(self, context: RunContext, order_id: str) -> dict:

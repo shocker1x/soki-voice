@@ -61,3 +61,26 @@ def test_escalation_records_ticket():
 def test_run_tool_handles_bad_input():
     assert "error" in tools.run_tool("nope", {})
     assert "error" in tools.run_tool("lookup_order", {"wrong": 1})
+
+
+def test_spoken_numbers_convert_exactly():
+    # Real failures from a call: the LLM sent 482113 and 489777 for these.
+    assert tools.spoken_to_digits("four eight two one three") == "48213"
+    assert tools.spoken_to_digits("It's four eight nine seven seven") == "48977"
+    assert tools.spoken_to_digits("four eight nine double seven") == "48977"
+    assert tools.spoken_to_digits("four nine three four oh") == "49340"
+    assert tools.spoken_to_digits("48 213") == "48213"
+    assert tools.lookup_order("four eight two one three")["found"] is True
+
+
+def test_not_found_reports_what_was_searched():
+    r = tools.lookup_order("four eight two one one three")
+    assert r["found"] is False and r["searched_for"] == "482113" and r["digit_count"] == 6
+
+
+def test_find_orders_by_phone_needs_phone_and_name():
+    # STT heard "Priyas Emma" for Priya Sharma in a real call.
+    r = tools.find_orders_by_phone("three three two one", "Priyas Emma")
+    assert r["found"] and r["orders"][0]["order_id"] == "48213"
+    assert tools.find_orders_by_phone("3321", "Rahul")["found"] is False   # wrong name
+    assert tools.find_orders_by_phone("0000", "Priya")["found"] is False   # wrong phone
