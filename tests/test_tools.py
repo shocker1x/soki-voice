@@ -84,3 +84,30 @@ def test_find_orders_by_phone_needs_phone_and_name():
     assert r["found"] and r["orders"][0]["order_id"] == "48213"
     assert tools.find_orders_by_phone("3321", "Rahul")["found"] is False   # wrong name
     assert tools.find_orders_by_phone("0000", "Priya")["found"] is False   # wrong phone
+
+
+def test_session_blocks_order_details_until_verified():
+    s = tools.SupportSession()
+    assert s.run("lookup_order", {"order_id": "48213"})["verified"] is False
+    assert s.run("verify_caller", {"order_id": "48213", "name": "Rahul"})["verified"] is False
+    assert s.run("verify_caller", {"order_id": "48213", "phone_last4": "three three two one"})["verified"]
+    assert s.run("lookup_order", {"order_id": "four eight two one three"})["found"] is True
+
+
+def test_verification_is_per_order():
+    # Real call: caller got details for 48977 (Rahul) and 48213 (Priya) with no checks.
+    s = tools.SupportSession()
+    s.run("verify_caller", {"order_id": "48213", "name": "Priya"})
+    assert s.run("lookup_order", {"order_id": "48977"})["verified"] is False
+
+
+def test_phone_lookup_verifies_found_orders():
+    s = tools.SupportSession()
+    s.run("find_orders_by_phone", {"phone_last4": "3321", "name": "Priya Sharma"})
+    assert s.run("lookup_order", {"order_id": "48213"})["found"] is True
+
+
+def test_lookup_gives_precomputed_date_facts(monkeypatch):
+    monkeypatch.setenv("STORE_TODAY", "2026-11-28")
+    r = tools.lookup_order("48213")  # eta Dec 2
+    assert r["today"] == "2026-11-28" and r["days_until_eta"] == 4 and r["overdue"] is False

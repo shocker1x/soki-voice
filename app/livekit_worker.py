@@ -21,7 +21,7 @@ from livekit.plugins import anthropic, cartesia, deepgram, silero
 
 from app import tools, trace
 from app.config import settings
-from app.prompts import GREETING_INSTRUCTIONS, SYSTEM_PROMPT
+from app.prompts import GREETING_INSTRUCTIONS, build_system_prompt
 
 load_dotenv()
 log = logging.getLogger("soki")
@@ -54,13 +54,14 @@ class CallState:
 
 class SokiSupportAgent(Agent):
     def __init__(self, state: CallState) -> None:
-        super().__init__(instructions=SYSTEM_PROMPT)
+        super().__init__(instructions=build_system_prompt())
         self.state = state
+        self.support = tools.SupportSession()  # verified orders for this call
 
     def _run(self, name: str, **args: Any) -> dict[str, Any]:
         timer = trace.ToolTimer(self.state.call_id, self.state.turn_index, name, args)
         with timer:
-            timer.result = tools.run_tool(name, args)
+            timer.result = self.support.run(name, args)
         return timer.result
 
     # Each action is its own tool so the simulator can check the right one was used.
@@ -73,6 +74,18 @@ class SokiSupportAgent(Agent):
                 Do not convert words to digits yourself.
         """
         return self._run("lookup_order", order_id=order_id)
+
+    @function_tool
+    async def verify_caller(self, context: RunContext, order_id: str, name: str = "", phone_last4: str = "") -> dict:
+        """Confirm the caller owns an order before sharing or changing anything about it.
+        Verify each order separately.
+
+        Args:
+            order_id: The order number exactly as the caller said it.
+            name: The caller's name, if they gave it.
+            phone_last4: Last four phone digits as the caller said them, if given.
+        """
+        return self._run("verify_caller", order_id=order_id, name=name, phone_last4=phone_last4)
 
     @function_tool
     async def find_orders_by_phone(self, context: RunContext, phone_last4: str, name: str) -> dict:

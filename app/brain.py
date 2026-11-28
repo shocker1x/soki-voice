@@ -16,8 +16,8 @@ from anthropic import Anthropic
 
 from app import trace
 from app.config import settings
-from app.prompts import SYSTEM_PROMPT
-from app.tools import TOOL_SCHEMAS, run_tool
+from app.prompts import build_system_prompt
+from app.tools import TOOL_SCHEMAS, SupportSession
 
 MAX_TOOL_ROUNDS = 5  # stop runaway tool loops
 
@@ -41,6 +41,8 @@ class TextConversation:
 
     def __post_init__(self) -> None:
         self.client = Anthropic(api_key=settings.anthropic_api_key or None)
+        self.support = SupportSession()
+        self.system_prompt = build_system_prompt()
         if self.persist:
             trace.start_call(self.call_id, self.source, settings.snapshot())
 
@@ -53,7 +55,7 @@ class TextConversation:
         for _ in range(MAX_TOOL_ROUNDS):
             resp = self.client.messages.create(
                 model=settings.llm_model, max_tokens=settings.llm_max_tokens,
-                system=SYSTEM_PROMPT, tools=TOOL_SCHEMAS, messages=self.messages,
+                system=self.system_prompt, tools=TOOL_SCHEMAS, messages=self.messages,
             )
             in_tok += resp.usage.input_tokens
             out_tok += resp.usage.output_tokens
@@ -65,7 +67,7 @@ class TextConversation:
             results = []
             for tu in tool_uses:
                 t_start = time.time()
-                result = run_tool(tu.name, dict(tu.input))
+                result = self.support.run(tu.name, dict(tu.input))
                 if self.persist:
                     trace.record_tool_call(self.call_id, self.turn_index, tu.name, dict(tu.input), result, t_start, time.time())
                 tools_called.append({"name": tu.name, "args": dict(tu.input), "result": result})

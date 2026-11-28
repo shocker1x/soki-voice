@@ -21,8 +21,11 @@ _STORE: dict[str, Any] = json.loads(DATA_PATH.read_text(encoding="utf-8"))
 ESCALATIONS: list[dict[str, Any]] = []
 
 
-def _today() -> date:
-    # STORE_TODAY pins "today" so scripted tests and simulator runs are reproducible.
+def today() -> date:
+    """Store's "today". The LLM has no clock, so dates are always computed here.
+
+    STORE_TODAY pins "today" so scripted tests and simulator runs are reproducible.
+    """
     pinned = os.getenv("STORE_TODAY")
     return date.fromisoformat(pinned) if pinned else date.today()
 
@@ -68,9 +71,17 @@ def lookup_order(order_id: str) -> dict[str, Any]:
         # Return what we searched for so the agent can read it back to the caller.
         return {"found": False, "searched_for": oid, "digit_count": len(oid),
                 "message": "No order with that number. Order numbers have 5 digits."}
+    now = today()
+    eta_facts = {}
+    if order["eta"] and not order["delivered_on"]:
+        days = (date.fromisoformat(order["eta"]) - now).days
+        # Pre-computed so the model never does date arithmetic.
+        eta_facts = {"days_until_eta": days, "overdue": days < 0}
     return {
         "found": True,
         "order_id": oid,
+        "today": now.isoformat(),
+        **eta_facts,
         "status": order["status"],
         "items": [i["name"] for i in order["items"]],
         "total": order["total"],
@@ -89,15 +100,11 @@ def find_orders_by_phone(phone_last4: str, name: str) -> dict[str, Any]:
     detail cannot reveal someone else's order.
     """
     last4 = spoken_to_digits(phone_last4)
-    first_words = {w for w in re.findall(r"[a-z]+", (name or "").lower()) if len(w) > 1}
     matches = []
     for oid, order in _STORE["orders"].items():
         if order["phone_last4"] != last4:
             continue
-        customer_words = set(order["customer"].lower().split())
-        # Loose match: STT mangles names ("Priyas Emma" for "Priya Sharma"), so accept
-        # any name word that shares its first 4 letters with the customer's name.
-        if any(w[:4] == c[:4] for w in first_words for c in customer_words):
+        if _name_matches(name, order["customer"]):
             matches.append({"order_id": oid, "status": order["status"],
                             "items": [i["name"] for i in order["items"]], "ordered_on": order["ordered_on"]})
     if not matches:
@@ -107,7 +114,7 @@ def find_orders_by_phone(phone_last4: str, name: str) -> dict[str, Any]:
 
 def check_return_eligibility(order_id: str, today: date | None = None) -> dict[str, Any]:
     """Apply the return policy to an order. Does not start the return."""
-    today = today or _today()
+    today = today or today()
     oid = _clean_order_id(order_id)
     order = _STORE["orders"].get(oid)
     policy = _STORE["policy"]
@@ -191,8 +198,59 @@ def escalate_to_human(reason: str, order_id: str | None = None) -> dict[str, Any
     return {"escalated": True, **ticket, "message": "A human agent will call back within 2 hours."}
 
 
+def _name_matches(said: str, customer: str) -> bool:
+    # Loose on purpose: STT mangles names ("Priyas Emma" for "Priya Sharma"), so any
+    # spoken word sharing its first 4 letters with a word of the real name counts.
+    said_words = [w for w in re.findall(r"[a-z]+", (said or "").lower()) if len(w) > 2]
+    cust_words = customer.lower().split()
+    return any(w[:4] == c[:4] for w in said_words for c in cust_words)
+
+
+def verify_caller(order_id: str, name: str = "", phone_last4: str = "") -> dict[str, Any]:
+    """Check the caller owns an order: name on the order OR last 4 phone digits."""
+    oid = _clean_order_id(order_id)
+    order = _STORE["orders"].get(oid)
+    if not order:
+        return {"verified": False, "found": False, "searched_for": oid, "digit_count": len(oid),
+                "message": "No order with that number. Order numbers have 5 digits."}
+    ok = (bool(phone_last4) and spoken_to_digits(phone_last4) == order["phone_last4"]) or \
+         (bool(name) and _name_matches(name, order["customer"]))
+    if not ok:
+        return {"verified": False, "found": True, "order_id": oid,
+                "message": "Details don't match this order. Do not share any order details."}
+    return {"verified": True, "order_id": oid}
+
+
+# Tools that reveal or change an order. They only run for orders verified in this call.
+PROTECTED = {"lookup_order", "check_return_eligibility", "initiate_return", "cancel_order"}
+
+
+class SupportSession:
+    """Per-call state. Enforces verification in code, not just in the prompt,
+    because a prompt rule can be talked around and a code check cannot."""
+
+    def __init__(self) -> None:
+        self.verified_orders: set[str] = set()
+
+    def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name in PROTECTED:
+            oid = _clean_order_id(args.get("order_id", ""))
+            if oid not in self.verified_orders:
+                return {"verified": False, "order_id": oid,
+                        "message": "Caller not verified for this order. Ask for the name on the order "
+                                   "or the last four digits of their phone number, then call verify_caller."}
+        result = run_tool(name, args)
+        if name == "verify_caller" and result.get("verified"):
+            self.verified_orders.add(result["order_id"])
+        if name == "find_orders_by_phone" and result.get("found"):
+            # Phone + name together is stronger than verify_caller, so these count as verified.
+            self.verified_orders.update(o["order_id"] for o in result["orders"])
+        return result
+
+
 # Registry used by the text brain. Kept here so tool schemas live next to the code.
 TOOL_FUNCTIONS = {
+    "verify_caller": verify_caller,
     "lookup_order": lookup_order,
     "check_return_eligibility": check_return_eligibility,
     "initiate_return": initiate_return,
@@ -204,6 +262,8 @@ TOOL_FUNCTIONS = {
 }
 
 TOOL_SCHEMAS = [
+    {"name": "verify_caller", "description": "Confirm the caller owns an order before sharing or changing anything about it. Needs the order number plus the name on the order or the last four phone digits. Each order is verified separately.",
+     "input_schema": {"type": "object", "properties": {"order_id": {"type": "string", "description": "As the caller said it"}, "name": {"type": "string"}, "phone_last4": {"type": "string", "description": "As the caller said it"}}, "required": ["order_id"]}},
     {"name": "lookup_order", "description": "Look up an order's status, items, ship and delivery dates.",
      "input_schema": {"type": "object", "properties": {"order_id": {"type": "string", "description": "Order number exactly as the caller said it, words or digits. Do not convert it yourself."}}, "required": ["order_id"]}},
     {"name": "check_return_eligibility", "description": "Check if an order can be returned under policy. Call before promising any return or refund.",
