@@ -1,0 +1,30 @@
+{
+  "store_name": "Soki Rugs",
+  "orders": {
+    "48213": {"customer": "Priya Sharma", "phone_last4": "3321", "status": "in_transit", "items": [{"sku": "WL-210", "name": "Ivory Wool Rug, 5 by 8", "price": 1250.0, "category": "wool"}], "total": 1250.0, "ordered_on": "2026-11-18", "shipped_on": "2026-11-20", "delivered_on": null, "eta": "2026-12-02", "carrier": "BlueDart"},
+    "48977": {"customer": "Rahul Verma", "phone_last4": "8810", "status": "delivered", "items": [{"sku": "CT-104", "name": "Striped Cotton Rug, 4 by 6", "price": 650.0, "category": "cotton"}], "total": 650.0, "ordered_on": "2026-11-01", "shipped_on": "2026-11-03", "delivered_on": "2026-11-08", "eta": null, "carrier": "Delhivery"},
+    "47105": {"customer": "Anita Rao", "phone_last4": "1177", "status": "delivered", "items": [{"sku": "VT-001", "name": "Vintage Persian Runner", "price": 1890.0, "category": "vintage"}], "total": 1890.0, "ordered_on": "2026-09-02", "shipped_on": "2026-09-04", "delivered_on": "2026-09-10", "eta": null, "carrier": "BlueDart"},
+    "49340": {"customer": "Karan Mehta", "phone_last4": "4402", "status": "processing", "items": [{"sku": "WL-330", "name": "Charcoal Wool Rug, 8 by 10", "price": 2400.0, "category": "wool"}], "total": 2400.0, "ordered_on": "2026-11-26", "shipped_on": null, "delivered_on": null, "eta": "2026-12-08", "carrier": null},
+    "48650": {"customer": "Sneha Iyer", "phone_last4": "9034", "status": "delivered", "items": [{"sku": "CU-900", "name": "Custom Hand-Knotted Rug", "price": 3200.0, "category": "custom"}], "total": 3200.0, "ordered_on": "2026-10-05", "shipped_on": "2026-11-10", "delivered_on": "2026-11-15", "eta": null, "carrier": "BlueDart"},
+    "48402": {"customer": "Vikram Singh", "phone_last4": "5567", "status": "delayed", "items": [{"sku": "CT-122", "name": "Blue Cotton Flatweave, 5 by 7", "price": 720.0, "category": "cotton"}], "total": 720.0, "ordered_on": "2026-11-10", "shipped_on": "2026-11-12", "delivered_on": null, "eta": "2026-12-05", "carrier": "Delhivery"}
+  },
+  "products": [
+    {"sku": "WL-210", "name": "Ivory Wool Rug", "category": "wool", "sizes": ["5 by 8", "8 by 10"], "price_from": 1250.0, "in_stock": true, "care": "Vacuum weekly without the beater bar. Spot clean with cold water."},
+    {"sku": "WL-330", "name": "Charcoal Wool Rug", "category": "wool", "sizes": ["8 by 10", "9 by 12"], "price_from": 2400.0, "in_stock": true, "care": "Vacuum weekly without the beater bar. Professional clean once a year."},
+    {"sku": "CT-104", "name": "Striped Cotton Rug", "category": "cotton", "sizes": ["4 by 6", "5 by 8"], "price_from": 650.0, "in_stock": true, "care": "Machine washable on cold up to 4 by 6. Air dry flat."},
+    {"sku": "CT-122", "name": "Blue Cotton Flatweave", "category": "cotton", "sizes": ["5 by 7"], "price_from": 720.0, "in_stock": false, "care": "Spot clean. Air dry flat."},
+    {"sku": "VT-001", "name": "Vintage Persian Runner", "category": "vintage", "sizes": ["2.5 by 10"], "price_from": 1890.0, "in_stock": true, "care": "Professional cleaning only."},
+    {"sku": "JT-050", "name": "Natural Jute Rug", "category": "jute", "sizes": ["5 by 8", "8 by 10"], "price_from": 480.0, "in_stock": true, "care": "Keep dry. Vacuum and blot spills immediately."}
+  ],
+  "policy": {
+    "currency": "dollars",
+    "return_window_days": 30,
+    "return_window_starts": "delivery date",
+    "non_returnable_categories": ["custom"],
+    "condition": "Unused, in original condition, with tags.",
+    "refund_method": "Refund to the original payment method within 5 to 7 business days after the rug reaches our warehouse.",
+    "return_shipping": "Free return pickup for defective or wrong items. Otherwise a flat 40 dollar pickup fee is taken from the refund.",
+    "cancellation": "Orders can be cancelled free of charge until they ship.",
+    "escalate_when": ["customer reports fraud or an unauthorized charge", "customer says the package was stolen or marked delivered but not received", "customer was charged twice", "customer asks for a human", "a request falls outside policy and the customer insists", "damaged item reported with safety concerns"]
+  }
+}

@@ -1,7 +1,8 @@
+"""All tunable settings in one place. Values come from environment variables (.env)."""
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -9,19 +10,67 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _bool(name: str, default: str) -> bool:
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes")
+
+
 @dataclass(frozen=True)
 class AppConfig:
     app_env: str = os.getenv("APP_ENV", "development")
     data_dir: Path = Path(os.getenv("APP_DATA_DIR", "./data"))
-    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./data/voice_traces.db")
-    voice_mock_mode: bool = os.getenv("VOICE_MOCK_MODE", "true").lower() == "true"
+
+    # LiveKit
     livekit_url: str = os.getenv("LIVEKIT_URL", "")
     livekit_api_key: str = os.getenv("LIVEKIT_API_KEY", "")
     livekit_api_secret: str = os.getenv("LIVEKIT_API_SECRET", "")
+    agent_name: str = os.getenv("AGENT_NAME", "soki-support")
+
+    # Provider keys
     deepgram_api_key: str = os.getenv("DEEPGRAM_API_KEY", "")
     cartesia_api_key: str = os.getenv("CARTESIA_API_KEY", "")
     anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
-    public_base_url: str = os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000")
+
+    # Models and voices (swap here, never in code)
+    stt_model: str = os.getenv("STT_MODEL", "nova-3")
+    stt_language: str = os.getenv("STT_LANGUAGE", "en")
+    llm_model: str = os.getenv("LLM_MODEL", "claude-haiku-4-5")
+    llm_max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "300"))
+    tts_provider: str = os.getenv("TTS_PROVIDER", "cartesia")  # cartesia | deepgram
+    tts_model: str = os.getenv("TTS_MODEL", "sonic-3")
+    tts_voice: str = os.getenv("TTS_VOICE", "f786b574-daa5-4673-aa0c-cbe3e8534c02")
+    deepgram_tts_model: str = os.getenv("DEEPGRAM_TTS_MODEL", "aura-2-thalia-en")
+
+    # Turn-taking (Phase 4 compares these)
+    turn_detection: str = os.getenv("TURN_DETECTION", "vad")  # vad | semantic
+    allow_interruptions: bool = _bool("ALLOW_INTERRUPTIONS", "true")
+
+    # Demo safety: cap call length so a public demo cannot run up a bill
+    max_call_seconds: int = int(os.getenv("MAX_CALL_SECONDS", "300"))
+
+    # Free-text label stored with every call so before/after comparisons are valid
+    run_label: str = os.getenv("RUN_LABEL", "baseline")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "voice_traces.db"
+
+    def snapshot(self) -> dict[str, object]:
+        """Config stored with each call. Never includes secrets."""
+        return {
+            "stt_model": self.stt_model, "stt_language": self.stt_language,
+            "llm_model": self.llm_model, "tts_provider": self.tts_provider,
+            "tts_model": self.tts_model if self.tts_provider == "cartesia" else self.deepgram_tts_model,
+            "tts_voice": self.tts_voice, "turn_detection": self.turn_detection,
+            "allow_interruptions": self.allow_interruptions, "run_label": self.run_label,
+        }
+
+    def missing_voice_keys(self) -> list[str]:
+        needed = {"LIVEKIT_URL": self.livekit_url, "LIVEKIT_API_KEY": self.livekit_api_key,
+                  "LIVEKIT_API_SECRET": self.livekit_api_secret, "DEEPGRAM_API_KEY": self.deepgram_api_key,
+                  "ANTHROPIC_API_KEY": self.anthropic_api_key}
+        if self.tts_provider == "cartesia":
+            needed["CARTESIA_API_KEY"] = self.cartesia_api_key
+        return [k for k, v in needed.items() if not v]
 
 
 settings = AppConfig()

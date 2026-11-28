@@ -1,98 +1,88 @@
+"""Text-mode support brain: Claude + tools, no audio.
+
+The voice worker uses the same prompt and tool functions through LiveKit. This
+class exists so the simulator and scripted tests can run conversations cheaply
+in text, which is what the plan's "keep the brain independent of audio" means.
+"""
 from __future__ import annotations
 
-import re
+import json
+import time
+import uuid
+from dataclasses import dataclass, field
 from typing import Any
 
+from anthropic import Anthropic
 
-class SupportBrain:
-    """A lightweight rug-store support brain for order, return, and product questions."""
+from app import trace
+from app.config import settings
+from app.prompts import SYSTEM_PROMPT
+from app.tools import TOOL_SCHEMAS, run_tool
 
-    def __init__(self) -> None:
-        self.products = {
-            "wool": "Wool rug styles start around $1,200 and are popular for living rooms.",
-            "cotton": "Cotton rugs are lightweight and start around $650.",
-            "vintage": "Vintage rugs are limited, with a few pieces in stock from $1,800.",
-        }
+MAX_TOOL_ROUNDS = 5  # stop runaway tool loops
 
-    def respond(self, transcript: str, session_context: dict[str, Any] | None = None) -> dict[str, Any]:
-        text = (transcript or "").strip()
-        normalized = re.sub(r"\s+", " ", text).lower()
 
-        if not text:
-            return {
-                "tool": "clarify",
-                "reply": "I can help with your order, a return, or product details. Please tell me what you need.",
-                "escalate_to_human": False,
-                "metadata": {"stage": "clarify"},
-            }
+@dataclass
+class TurnResult:
+    reply: str
+    tools_called: list[dict[str, Any]]
+    llm_ms: float
+    input_tokens: int
+    output_tokens: int
 
-        # High-risk cases should escalate before routine product/return logic.
-        risk_terms = ["stolen", "fraud", "illegal", "immediate refund", "charged twice", "package was stolen"]
-        if any(term in normalized for term in risk_terms):
-            return {
-                "tool": "escalate_human",
-                "reply": "I’m escalating this to a human agent because it needs a manual review.",
-                "escalate_to_human": True,
-                "metadata": {"stage": "escalation"},
-            }
 
-        if "order" in normalized and ("status" in normalized or "track" in normalized or "check" in normalized):
-            order_id = self._extract_order_id(text) or "your order"
-            return {
-                "tool": "lookup_order",
-                "reply": f"I can check order {order_id}. It is currently in transit and expected to arrive in 3 to 5 business days.",
-                "escalate_to_human": False,
-                "metadata": {"stage": "order_lookup", "order_id": order_id},
-            }
+@dataclass
+class TextConversation:
+    call_id: str = field(default_factory=lambda: f"text-{uuid.uuid4().hex[:10]}")
+    source: str = "text"
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    turn_index: int = 0
+    persist: bool = True
 
-        if "return" in normalized or "refund" in normalized:
-            order_id = self._extract_order_id(text)
-            if order_id:
-                response = f"I can start a return check for order {order_id}. Items in original condition are eligible for a refund within 14 days."
-            else:
-                response = "I can start a return request. Please share the order number so I can confirm the return window and policy."
-            return {
-                "tool": "initiate_return",
-                "reply": response,
-                "escalate_to_human": False,
-                "metadata": {"stage": "returns"},
-            }
+    def __post_init__(self) -> None:
+        self.client = Anthropic(api_key=settings.anthropic_api_key or None)
+        if self.persist:
+            trace.start_call(self.call_id, self.source, settings.snapshot())
 
-        if any(keyword in normalized for keyword in ["rug", "product", "wool", "cotton", "vintage"]):
-            product_type = self._extract_product_type(normalized)
-            base_message = self.products.get(product_type, "We have handcrafted rug styles in wool, cotton, and vintage collections.")
-            if "under 2000" in normalized or "under 2,000" in normalized or "under 2000?" in normalized:
-                base_message = f"We have {product_type or 'rug'} options under 2000, with a few styles starting around $1,200."
-            return {
-                "tool": "product_lookup",
-                "reply": base_message,
-                "escalate_to_human": False,
-                "metadata": {"stage": "product_lookup", "product_type": product_type or "general"},
-            }
+    def send(self, user_text: str) -> TurnResult:
+        self.messages.append({"role": "user", "content": user_text})
+        tools_called: list[dict[str, Any]] = []
+        in_tok = out_tok = 0
+        t0 = time.perf_counter()
 
-        if normalized.startswith("hi") or normalized.startswith("hello"):
-            return {
-                "tool": "greeting",
-                "reply": "Hi. I can help with order status, returns, product questions, or a human escalation.",
-                "escalate_to_human": False,
-                "metadata": {"stage": "greeting"},
-            }
+        for _ in range(MAX_TOOL_ROUNDS):
+            resp = self.client.messages.create(
+                model=settings.llm_model, max_tokens=settings.llm_max_tokens,
+                system=SYSTEM_PROMPT, tools=TOOL_SCHEMAS, messages=self.messages,
+            )
+            in_tok += resp.usage.input_tokens
+            out_tok += resp.usage.output_tokens
+            self.messages.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
 
-        return {
-            "tool": "general_help",
-            "reply": "I can help with order status, returns, product questions, or connect you to a human agent.",
-            "escalate_to_human": False,
-            "metadata": {"stage": "general_help"},
-        }
+            tool_uses = [b for b in resp.content if b.type == "tool_use"]
+            if not tool_uses:
+                break
+            results = []
+            for tu in tool_uses:
+                t_start = time.time()
+                result = run_tool(tu.name, dict(tu.input))
+                if self.persist:
+                    trace.record_tool_call(self.call_id, self.turn_index, tu.name, dict(tu.input), result, t_start, time.time())
+                tools_called.append({"name": tu.name, "args": dict(tu.input), "result": result})
+                results.append({"type": "tool_result", "tool_use_id": tu.id, "content": json.dumps(result, default=str)})
+            self.messages.append({"role": "user", "content": results})
 
-    def _extract_order_id(self, text: str) -> str | None:
-        match = re.search(r"\b(?:order|id)\s*(?:#)?\s*(\d{4,})\b", text, flags=re.IGNORECASE)
-        if match:
-            return match.group(1)
-        return None
+        reply = " ".join(b.text for b in resp.content if b.type == "text").strip()
+        llm_ms = (time.perf_counter() - t0) * 1000
+        if self.persist:
+            trace.record_turn(self.call_id, self.turn_index, user_text=user_text, agent_text=reply,
+                              tool_ms=trace.tool_time_for_turn(self.call_id, self.turn_index),
+                              text_turn_total_ms=llm_ms, tools=[t["name"] for t in tools_called])
+            trace.record_usage(self.call_id, "anthropic", settings.llm_model,
+                               {"input_tokens": in_tok, "output_tokens": out_tok, "turn_index": self.turn_index})
+        self.turn_index += 1
+        return TurnResult(reply, tools_called, llm_ms, in_tok, out_tok)
 
-    def _extract_product_type(self, normalized: str) -> str | None:
-        for product_type in ["wool", "cotton", "vintage"]:
-            if product_type in normalized:
-                return product_type
-        return None
+    def close(self) -> None:
+        if self.persist:
+            trace.end_call(self.call_id)

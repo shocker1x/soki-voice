@@ -1,84 +1,86 @@
-const userInput = document.getElementById('userInput');
-const sendButton = document.getElementById('sendButton');
-const micButton = document.getElementById('micButton');
-const traceList = document.getElementById('traceList');
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let room = null;
 
-async function fetchRecentTraces() {
-  const resp = await fetch('/api/traces');
-  const traces = await resp.json();
-  traceList.innerHTML = traces
-    .slice(0, 5)
-    .map(
-      (trace) => `
-        <div class="log-item">
-          <div><strong>#{trace.id}</strong> · ${trace.source}</div>
-          <div>User: ${trace.transcript}</div>
-          <div>Reply: ${trace.reply}</div>
-        </div>
-      `,
-    )
-    .join('');
-}
+// ---- Voice call over LiveKit ----
+async function startCall() {
+  $('callBtn').disabled = true;
+  $('status').textContent = 'Connecting...';
+  const resp = await fetch('/api/token', { method: 'POST' });
+  if (!resp.ok) {
+    $('status').textContent = (await resp.json()).detail || 'Could not get a token';
+    $('callBtn').disabled = false;
+    return;
+  }
+  const { url, token, room: roomName } = await resp.json();
+  const { Room, RoomEvent, Track } = LivekitClient;
+  room = new Room({ adaptiveStream: true, dynacast: true });
 
-async function sendTranscript(text) {
-  const response = await fetch('/api/voice/mock', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ transcript: text, mode: 'browser' }),
+  // Play the agent's audio as soon as its track arrives.
+  room.on(RoomEvent.TrackSubscribed, (track) => {
+    if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
   });
+  // Live transcripts that the agent publishes for both sides.
+  room.registerTextStreamHandler?.('lk.transcription', async (reader, info) => {
+    const text = await reader.readAll();
+    const who = info.identity === room.localParticipant.identity ? 'You' : 'Soki';
+    if (text.trim()) $('transcript').insertAdjacentHTML('beforeend', `<div class="msg ${who === 'Soki' ? 'agent' : ''}"><b>${who}:</b> ${esc(text)}</div>`);
+  });
+  room.on(RoomEvent.Disconnected, endCallUi);
 
-  if (!response.ok) {
-    throw new Error('Voice request failed');
-  }
-
-  const payload = await response.json();
-  const utterance = new SpeechSynthesisUtterance(payload.reply);
-  speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
-  userInput.value = '';
-  await fetchRecentTraces();
+  await room.connect(url, token);
+  await room.localParticipant.setMicrophoneEnabled(true);
+  $('status').textContent = `In call (${roomName})`;
+  $('callBtn').textContent = 'End call';
+  $('callBtn').className = 'stop';
+  $('callBtn').disabled = false;
 }
 
-sendButton.addEventListener('click', async () => {
-  const text = userInput.value.trim();
-  if (!text) {
-    return;
-  }
-  await sendTranscript(text);
-});
+function endCallUi() {
+  room = null;
+  $('status').textContent = 'Call ended';
+  $('callBtn').textContent = 'Start call';
+  $('callBtn').className = '';
+  $('callBtn').disabled = false;
+  setTimeout(loadCalls, 1500);
+}
 
-micButton.addEventListener('click', async () => {
-  const SpeechRecognitionCtor =
-    window.SpeechRecognition || window.webkitSpeechRecognition;
+$('callBtn').onclick = async () => {
+  if (room) { await room.disconnect(); return; }
+  try { await startCall(); } catch (e) { $('status').textContent = 'Error: ' + e.message; $('callBtn').disabled = false; }
+};
 
-  if (!SpeechRecognitionCtor) {
-    alert('Speech recognition is not available in this browser. Use the typed message box instead.');
-    return;
-  }
+// ---- Text mode ----
+let sessionId = null;
+async function sendText() {
+  const text = $('textIn').value.trim();
+  if (!text) return;
+  $('textIn').value = '';
+  $('chatLog').insertAdjacentHTML('beforeend', `<div class="msg"><b>You:</b> ${esc(text)}</div>`);
+  const resp = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, session_id: sessionId }) });
+  const data = await resp.json();
+  if (!resp.ok) { $('chatLog').insertAdjacentHTML('beforeend', `<div class="msg">${esc(data.detail)}</div>`); return; }
+  sessionId = data.session_id;
+  const tools = data.tools.length ? ` <span class="muted">[${data.tools.join(', ')} · ${data.llm_ms} ms]</span>` : ` <span class="muted">[${data.llm_ms} ms]</span>`;
+  $('chatLog').insertAdjacentHTML('beforeend', `<div class="msg agent"><b>Soki:</b> ${esc(data.reply)}${tools}</div>`);
+  loadCalls();
+}
+$('sendBtn').onclick = sendText;
+$('textIn').addEventListener('keydown', (e) => e.key === 'Enter' && sendText());
 
-  const recognition = new SpeechRecognitionCtor();
-  recognition.lang = 'en-US';
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-
-  recognition.onresult = (event) => {
-    const transcript = event.results[0][0].transcript;
-    userInput.value = transcript;
-    sendTranscript(transcript);
-  };
-
-  recognition.onerror = () => {
-    alert('Mic capture failed. Please try again or type a message.');
-  };
-
-  recognition.start();
-  micButton.textContent = 'Listening...';
-  micButton.disabled = true;
-
-  recognition.onend = () => {
-    micButton.textContent = 'Start microphone';
-    micButton.disabled = false;
-  };
-});
-
-fetchRecentTraces();
+// ---- Calls and per-turn timings (full dashboard comes in Phase 7) ----
+const fmt = (v) => (v == null ? '' : Math.round(v));
+async function loadCalls() {
+  const calls = await (await fetch('/api/calls')).json();
+  $('calls').innerHTML = `<table><tr><th>Call</th><th>Source</th><th>Turns</th><th>Avg e2e ms</th></tr>${calls
+    .map((c) => `<tr><td><a href="#" data-id="${esc(c.id)}">${esc(c.id)}</a></td><td>${esc(c.source)}</td><td>${c.turns}</td><td>${fmt(c.avg_e2e_ms)}</td></tr>`)
+    .join('')}</table>`;
+  document.querySelectorAll('#calls a').forEach((a) => (a.onclick = (e) => { e.preventDefault(); showCall(a.dataset.id); }));
+}
+async function showCall(id) {
+  const d = await (await fetch(`/api/calls/${encodeURIComponent(id)}`)).json();
+  $('callDetail').innerHTML = `<h3>${esc(id)}</h3><table><tr><th>#</th><th>User</th><th>Agent</th><th>EOT</th><th>STT</th><th>LLM ttft</th><th>TTS ttfb</th><th>Tools</th><th>E2E</th></tr>${d.turns
+    .map((t) => `<tr><td>${t.turn_index}</td><td>${esc(t.user_text)}</td><td>${esc(t.agent_text)}</td><td>${fmt(t.end_of_turn_ms)}</td><td>${fmt(t.stt_ms)}</td><td>${fmt(t.llm_ttft_ms)}</td><td>${fmt(t.tts_ttfb_ms)}</td><td>${fmt(t.tool_ms)}</td><td>${fmt(t.e2e_ms)}</td></tr>`)
+    .join('')}</table>`;
+}
+loadCalls();

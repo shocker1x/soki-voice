@@ -1,9 +1,13 @@
-fastapi==0.162.5
-uvicorn[standard]==0.34.0
-python-dotenv==1.0.1
-pydantic==2.10.6
-pytest==8.4.1
-livekit-agents==1.8.11
-livekit-plugins-deepgram==1.8.11
-livekit-plugins-cartesia==1.8.11
-livekit-plugins-anthropic==1.8.11
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-dotenv>=1.0
+pydantic>=2.8
+pytest>=8.0
+anthropic>=0.40
+livekit-api>=1.0
+# Voice worker. 1.8.12+ is needed for the multimodal turn detector used in Phase 4.
+livekit-agents>=1.8.12,<2
+livekit-plugins-deepgram>=1.8.12,<2
+livekit-plugins-cartesia>=1.8.12,<2
+livekit-plugins-anthropic>=1.8.12,<2
+livekit-plugins-silero>=1.8.12,<2

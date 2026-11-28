@@ -1,5 +1,7 @@
+"""FastAPI app: serves the browser demo, mints LiveKit tokens, text chat, trace API."""
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -7,98 +9,74 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.brain import SupportBrain
-from app.trace import list_recent_traces, record_trace
-from app.voice_runtime import VoiceRuntime
+from app import trace
+from app.config import settings
 
-BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
-brain = SupportBrain()
-voice_runtime = VoiceRuntime(brain=brain)
-
-app = FastAPI(title="Soki Voice Demo", version="0.1.0")
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app = FastAPI(title="Soki Voice", version="0.2.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-
-class VoiceRequest(BaseModel):
-    transcript: str
-    mode: str = "browser"
-
-
-class VoiceResponse(BaseModel):
-    transcript: str
-    reply: str
-    trace_id: int | None = None
-
-
-def build_reply(transcript: str) -> str:
-    result = voice_runtime.respond(transcript)
-    return result["reply"]
+# Text conversations kept in memory for the demo page (lost on restart; fine for dev).
+_text_sessions: dict[str, object] = {}
 
 
 @app.get("/")
-async def serve_index() -> FileResponse:
+async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health")
 async def health() -> dict[str, object]:
-    return {
-        "status": "ok",
-        "mode": "mock",
-        "livekit_ready": voice_runtime.is_livekit_ready,
-        "deepgram_ready": voice_runtime.deepgram_ready,
-        "cartesia_ready": voice_runtime.cartesia_ready,
-        "anthropic_ready": voice_runtime.anthropic_ready,
-    }
+    return {"status": "ok", "missing_keys": settings.missing_voice_keys(), "config": settings.snapshot()}
 
 
-@app.get("/api/runtime/status")
-async def runtime_status() -> dict[str, object]:
-    return {
-        "browser_mode": "mock",
-        "worker_mode": voice_runtime.runtime_mode,
-        "livekit_ready": voice_runtime.is_livekit_ready,
-        "deepgram_ready": voice_runtime.deepgram_ready,
-        "cartesia_ready": voice_runtime.cartesia_ready,
-        "anthropic_ready": voice_runtime.anthropic_ready,
-        "worker_command": "python -m app.livekit_worker dev",
-    }
+@app.post("/api/token")
+async def token() -> dict[str, str]:
+    """Create a fresh room per call and dispatch the agent into it."""
+    if not (settings.livekit_url and settings.livekit_api_key and settings.livekit_api_secret):
+        raise HTTPException(503, "LiveKit keys are not set in .env")
+    from livekit import api  # imported here so the app runs without LiveKit keys
 
-
-@app.get("/api/traces")
-async def fetch_traces() -> list[dict[str, object]]:
-    return list_recent_traces(limit=20)
-
-
-async def _handle_turn(payload: VoiceRequest, mode: str) -> VoiceResponse:
-    transcript = payload.transcript.strip()
-    if not transcript:
-        raise HTTPException(status_code=400, detail="A transcript is required.")
-
-    response = voice_runtime.respond(transcript)
-    trace = record_trace(
-        source=payload.mode,
-        status="ok",
-        transcript=transcript,
-        reply=response["reply"],
-        metadata={
-            "mode": mode,
-            "provider": response["provider"],
-            "tool": response["tool"],
-            "escalate_to_human": response["escalate_to_human"],
-            **response["metadata"],
-        },
+    room = f"call-{uuid.uuid4().hex[:10]}"
+    jwt = (
+        api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
+        .with_identity(f"caller-{uuid.uuid4().hex[:8]}")  # opaque id, no personal data
+        .with_grants(api.VideoGrants(room_join=True, room=room))
+        .with_room_config(api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=settings.agent_name)]))
+        .to_jwt()
     )
-    return VoiceResponse(transcript=transcript, reply=response["reply"], trace_id=trace["id"])
+    return {"url": settings.livekit_url, "token": jwt, "room": room}
 
 
-@app.post("/api/voice/mock", response_model=VoiceResponse)
-async def mock_voice_turn(payload: VoiceRequest) -> VoiceResponse:
-    return await _handle_turn(payload, mode="mock")
+class ChatIn(BaseModel):
+    text: str
+    session_id: str | None = None
 
 
-if __name__ == "__main__":
-    import uvicorn
+@app.post("/api/chat")
+async def chat(payload: ChatIn) -> dict[str, object]:
+    """Text mode: same prompt and tools as voice, no audio."""
+    if not settings.anthropic_api_key:
+        raise HTTPException(503, "ANTHROPIC_API_KEY is not set in .env")
+    from app.brain import TextConversation
 
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
+    convo = _text_sessions.get(payload.session_id or "")
+    if convo is None:
+        convo = TextConversation()
+        _text_sessions[convo.call_id] = convo
+    result = convo.send(payload.text)  # type: ignore[attr-defined]
+    return {"session_id": convo.call_id, "reply": result.reply,  # type: ignore[attr-defined]
+            "tools": [t["name"] for t in result.tools_called], "llm_ms": round(result.llm_ms)}
+
+
+@app.get("/api/calls")
+async def calls() -> list[dict[str, object]]:
+    return trace.list_calls()
+
+
+@app.get("/api/calls/{call_id}")
+async def call_detail(call_id: str) -> dict[str, object]:
+    data = trace.get_call(call_id)
+    if not data["call"]:
+        raise HTTPException(404, "call not found")
+    return data
