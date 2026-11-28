@@ -104,6 +104,16 @@ def record_turn(call_id: str, turn_index: int, **fields: Any) -> int:
         return int(cur.lastrowid)
 
 
+def append_agent_reply(row_id: int, text: str, followup_llm_ttft_ms: float | None, tool_ms: float | None) -> None:
+    """Merge a follow-up agent message (after a tool call) into the same turn row."""
+    with connect() as conn:
+        row = conn.execute("SELECT agent_text, extra FROM turns WHERE id=?", (row_id,)).fetchone()
+        extra = json.loads(row["extra"] or "{}")
+        extra.setdefault("followup_llm_ttft_ms", []).append(followup_llm_ttft_ms)
+        conn.execute("UPDATE turns SET agent_text=?, tool_ms=?, extra=? WHERE id=?",
+                     (" ".join(x for x in (row["agent_text"], text) if x), tool_ms, json.dumps(extra), row_id))
+
+
 def record_tool_call(call_id: str, turn_index: int | None, name: str, args: dict, result: Any,
                      t_start: float, t_end: float) -> None:
     with connect() as conn:

@@ -32,6 +32,8 @@ def main() -> None:
 
     with connect() as conn:
         rows = conn.execute("SELECT t.*, c.config FROM turns t JOIN calls c ON c.id=t.call_id WHERE c.source='livekit'").fetchall()
+    # Exclude the greeting: it includes cold-start connection setup, not a reply to the caller.
+    rows = [r for r in rows if not json.loads(r["extra"] or "{}").get("is_greeting")]
     if args.label:
         rows = [r for r in rows if json.loads(r["config"]).get("run_label") == args.label]
 

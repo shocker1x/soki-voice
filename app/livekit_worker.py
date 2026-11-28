@@ -45,7 +45,10 @@ class CallState:
 
     def __init__(self, call_id: str):
         self.call_id = call_id
+        # A turn = one user message plus every agent message until the next user message.
+        # Turn 0 is the greeting (no user side). Tool turns produce 2+ agent messages.
         self.turn_index = 0
+        self.turn_row_id: int | None = None
         self.pending_user: dict[str, Any] | None = None
 
 
@@ -133,7 +136,10 @@ async def soki_support(ctx: agents.JobContext) -> None:
         text = getattr(item, "text_content", None) or ""
         m = getattr(item, "metrics", None)
         if role == "user":
-            # Hold the user side until the agent reply arrives, so one row = one turn.
+            # A new user message starts a new turn.
+            if state.turn_row_id is not None:
+                state.turn_index += 1
+                state.turn_row_id = None
             state.pending_user = {
                 "user_text": text,
                 "t_user_speech_start": _metric(m, "started_speaking_at"),
@@ -143,20 +149,26 @@ async def soki_support(ctx: agents.JobContext) -> None:
                 "on_turn_completed_ms": _ms(_metric(m, "on_user_turn_completed_delay")),
             }
         elif role == "assistant":
-            user = state.pending_user or {}
-            trace.record_turn(
-                call_id, state.turn_index, **user,
-                agent_text=text,
-                interrupted=int(bool(getattr(item, "interrupted", False))),
-                t_agent_speech_start=_metric(m, "started_speaking_at"),
-                llm_ttft_ms=_ms(_metric(m, "llm_node_ttft")),
-                tts_ttfb_ms=_ms(_metric(m, "tts_node_ttfb")),
-                playback_ms=_ms(_metric(m, "playback_latency")),
-                e2e_ms=_ms(_metric(m, "e2e_latency")),
-                tool_ms=trace.tool_time_for_turn(call_id, state.turn_index),
-            )
-            state.pending_user = None
-            state.turn_index += 1
+            if state.turn_row_id is None:
+                # First agent message of the turn: its metrics are the "time to first audio".
+                user = state.pending_user or {}
+                state.turn_row_id = trace.record_turn(
+                    call_id, state.turn_index, **user,
+                    agent_text=text,
+                    interrupted=int(bool(getattr(item, "interrupted", False))),
+                    t_agent_speech_start=_metric(m, "started_speaking_at"),
+                    llm_ttft_ms=_ms(_metric(m, "llm_node_ttft")),
+                    tts_ttfb_ms=_ms(_metric(m, "tts_node_ttfb")),
+                    playback_ms=_ms(_metric(m, "playback_latency")),
+                    e2e_ms=_ms(_metric(m, "e2e_latency")),
+                    tool_ms=trace.tool_time_for_turn(call_id, state.turn_index),
+                    is_greeting=state.pending_user is None and state.turn_index == 0,
+                )
+                state.pending_user = None
+            else:
+                # Follow-up after a tool call: same turn, keep its LLM time separately.
+                trace.append_agent_reply(state.turn_row_id, text, _ms(_metric(m, "llm_node_ttft")),
+                                         trace.tool_time_for_turn(call_id, state.turn_index))
 
     async def _on_shutdown() -> None:
         # Rule 7: log token / character / audio usage for every call.
