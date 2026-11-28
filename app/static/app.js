@@ -20,11 +20,22 @@ async function startCall() {
   room.on(RoomEvent.TrackSubscribed, (track) => {
     if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
   });
-  // Live transcripts that the agent publishes for both sides.
+  // Live transcripts. The agent streams partial text for each speech segment,
+  // so keep one line per segment id and update it in place instead of appending.
+  const segments = new Map();
   room.registerTextStreamHandler?.('lk.transcription', async (reader, info) => {
     const text = await reader.readAll();
+    if (!text.trim()) return;
+    const segId = info.attributes?.['lk.segment_id'] || info.id;
     const who = info.identity === room.localParticipant.identity ? 'You' : 'Soki';
-    if (text.trim()) $('transcript').insertAdjacentHTML('beforeend', `<div class="msg ${who === 'Soki' ? 'agent' : ''}"><b>${who}:</b> ${esc(text)}</div>`);
+    let el = segments.get(segId);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'msg' + (who === 'Soki' ? ' agent' : '');
+      $('transcript').appendChild(el);
+      segments.set(segId, el);
+    }
+    el.innerHTML = `<b>${who}:</b> ${esc(text)}`;
   });
   room.on(RoomEvent.Disconnected, endCallUi);
 

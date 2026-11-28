@@ -52,8 +52,12 @@ room, the agent is dispatched into it, and every turn is saved with its stage ti
 ## Tests
 
 ```powershell
-pytest tests/test_tools.py              # no keys needed
-pytest tests/test_conversations.py -v   # real LLM, a few cents
+pytest                                  # free: paid tests are skipped by default
+
+# paid (real Anthropic API), opt-in only, capped at LLM_TEST_TOKEN_BUDGET tokens
+$env:RUN_LLM_TESTS="1"; pytest tests/test_conversations.py -k order_status   # one script
+$env:RUN_LLM_TESTS="1"; pytest tests/test_conversations.py                   # all 10
+Remove-Item Env:RUN_LLM_TESTS
 ```
 
 ## Latency report

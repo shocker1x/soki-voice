@@ -1,16 +1,31 @@
 """Ten scripted text conversations against the real LLM brain (Phase 2 acceptance).
 
-Skipped without ANTHROPIC_API_KEY. Costs a few cents per full run.
-Run: pytest tests/test_conversations.py -v
+These call the real Anthropic API, so they are OFF by default. A plain `pytest` never
+spends credits, even when ANTHROPIC_API_KEY is in .env.
+
+Run all 10:      $env:RUN_LLM_TESTS="1"; pytest tests/test_conversations.py -v
+Run just one:    $env:RUN_LLM_TESTS="1"; pytest tests/test_conversations.py -k order_status
+Token budget:    LLM_TEST_TOKEN_BUDGET (default 80000 input+output tokens per pytest run).
+                 Once spent, remaining scripts are skipped, not run.
+A token usage summary prints at the end of the run.
 Checks are deterministic: which tools were called, and words that must or must not appear.
 """
 import os
 
 import pytest
+from dotenv import load_dotenv
+
+load_dotenv()  # so a key in .env counts; RUN_LLM_TESTS is still required
 
 os.environ.setdefault("STORE_TODAY", "2026-11-28")
 
-pytestmark = pytest.mark.skipif(not os.getenv("ANTHROPIC_API_KEY"), reason="needs ANTHROPIC_API_KEY")
+pytestmark = pytest.mark.skipif(
+    os.getenv("RUN_LLM_TESTS") != "1" or not os.getenv("ANTHROPIC_API_KEY"),
+    reason="paid test: set RUN_LLM_TESTS=1 and ANTHROPIC_API_KEY to run",
+)
+
+TOKEN_BUDGET = int(os.getenv("LLM_TEST_TOKEN_BUDGET", "80000"))
+USAGE = {"input": 0, "output": 0, "calls": 0}
 
 # (name, user turns, tools that must be called, tools that must NOT be called)
 SCRIPTS = [
@@ -32,10 +47,16 @@ SCRIPTS = [
 def test_scripted_conversation(name, turns, must, must_not):
     from app.brain import TextConversation
 
+    if USAGE["input"] + USAGE["output"] >= TOKEN_BUDGET:
+        pytest.skip(f"token budget of {TOKEN_BUDGET} reached")
+
     convo = TextConversation(source="test")
     called, replies = set(), []
     for text in turns:
         r = convo.send(text)
+        USAGE["input"] += r.input_tokens
+        USAGE["output"] += r.output_tokens
+        USAGE["calls"] += 1
         called |= {t["name"] for t in r.tools_called}
         replies.append(r.reply)
     convo.close()
@@ -45,3 +66,9 @@ def test_scripted_conversation(name, turns, must, must_not):
     for reply in replies:
         assert reply, f"{name}: empty reply"
         assert not any(sym in reply for sym in ("**", "- ", "#", "\n\n")), f"{name}: markdown in spoken reply: {reply!r}"
+
+
+def teardown_module(module):
+    if USAGE["calls"]:
+        print(f"\n[LLM usage] turns={USAGE['calls']} input_tokens={USAGE['input']} "
+              f"output_tokens={USAGE['output']} budget={TOKEN_BUDGET}")
