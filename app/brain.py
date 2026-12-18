@@ -74,7 +74,8 @@ class TextConversation:
                 results.append({"type": "tool_result", "tool_use_id": tu.id, "content": json.dumps(result, default=str)})
             self.messages.append({"role": "user", "content": results})
 
-        reply = " ".join(b.text for b in resp.content if b.type == "text").strip()
+        # Collapse newlines: replies are spoken, and TTS treats them as odd pauses.
+        reply = " ".join(" ".join(b.text for b in resp.content if b.type == "text").split())
         llm_ms = (time.perf_counter() - t0) * 1000
         if self.persist:
             trace.record_turn(self.call_id, self.turn_index, user_text=user_text, agent_text=reply,

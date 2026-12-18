@@ -112,9 +112,9 @@ def find_orders_by_phone(phone_last4: str, name: str) -> dict[str, Any]:
     return {"found": True, "orders": matches}
 
 
-def check_return_eligibility(order_id: str, today: date | None = None) -> dict[str, Any]:
+def check_return_eligibility(order_id: str, as_of: date | None = None) -> dict[str, Any]:
     """Apply the return policy to an order. Does not start the return."""
-    today = today or today()
+    as_of = as_of or today()
     oid = _clean_order_id(order_id)
     order = _STORE["orders"].get(oid)
     policy = _STORE["policy"]
@@ -135,7 +135,7 @@ def check_return_eligibility(order_id: str, today: date | None = None) -> dict[s
 
     delivered = date.fromisoformat(order["delivered_on"])
     deadline = delivered + timedelta(days=policy["return_window_days"])
-    if today > deadline:
+    if as_of > deadline:
         return {"found": True, "order_id": oid, "eligible": False,
                 "reason": f"The {policy['return_window_days']} day return window ended on {deadline.isoformat()}.",
                 "window_ended_on": deadline.isoformat()}
@@ -146,9 +146,9 @@ def check_return_eligibility(order_id: str, today: date | None = None) -> dict[s
             "refund_amount": order["total"]}
 
 
-def initiate_return(order_id: str, reason: str, today: date | None = None) -> dict[str, Any]:
+def initiate_return(order_id: str, reason: str, as_of: date | None = None) -> dict[str, Any]:
     """Start a return only if policy allows it."""
-    check = check_return_eligibility(order_id, today=today)
+    check = check_return_eligibility(order_id, as_of=as_of)
     if not check.get("eligible"):
         return {"started": False, **check}
     return {"started": True, "order_id": check["order_id"], "reason": reason,

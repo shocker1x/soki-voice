@@ -17,28 +17,28 @@ def test_lookup_accepts_spoken_formats():
 
 
 def test_return_inside_window_is_eligible():
-    r = tools.check_return_eligibility("48977", today=TODAY)  # delivered Nov 8
+    r = tools.check_return_eligibility("48977", as_of=TODAY)  # delivered Nov 8
     assert r["eligible"] and r["return_by"] == "2026-12-08"
 
 
 def test_return_outside_window_is_refused():
-    r = tools.check_return_eligibility("47105", today=TODAY)  # delivered Sep 10
+    r = tools.check_return_eligibility("47105", as_of=TODAY)  # delivered Sep 10
     assert r["eligible"] is False and "window" in r["reason"]
 
 
 def test_custom_rug_not_returnable():
-    assert tools.check_return_eligibility("48650", today=TODAY)["eligible"] is False
+    assert tools.check_return_eligibility("48650", as_of=TODAY)["eligible"] is False
 
 
 def test_undelivered_and_processing_orders():
-    assert tools.check_return_eligibility("48213", today=TODAY)["eligible"] is False
-    r = tools.check_return_eligibility("49340", today=TODAY)
+    assert tools.check_return_eligibility("48213", as_of=TODAY)["eligible"] is False
+    r = tools.check_return_eligibility("49340", as_of=TODAY)
     assert r["eligible"] is False and r["can_cancel"] is True
 
 
 def test_initiate_return_respects_policy():
-    assert tools.initiate_return("48977", "too small", today=TODAY)["started"] is True
-    assert tools.initiate_return("47105", "changed mind", today=TODAY)["started"] is False
+    assert tools.initiate_return("48977", "too small", as_of=TODAY)["started"] is True
+    assert tools.initiate_return("47105", "changed mind", as_of=TODAY)["started"] is False
 
 
 def test_cancel_only_before_shipping():
@@ -111,3 +111,11 @@ def test_lookup_gives_precomputed_date_facts(monkeypatch):
     monkeypatch.setenv("STORE_TODAY", "2026-11-28")
     r = tools.lookup_order("48213")  # eta Dec 2
     assert r["today"] == "2026-11-28" and r["days_until_eta"] == 4 and r["overdue"] is False
+
+
+def test_return_tools_work_without_explicit_date(monkeypatch):
+    # Regression: a parameter named `today` shadowed today() and crashed these
+    # tools on every real call, while tests passing a date stayed green.
+    monkeypatch.setenv("STORE_TODAY", "2026-11-28")
+    assert tools.check_return_eligibility("48977")["eligible"] is True
+    assert tools.initiate_return("48977", "too small")["started"] is True

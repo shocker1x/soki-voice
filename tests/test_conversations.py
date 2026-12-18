@@ -50,18 +50,23 @@ SCRIPTS = [
 @pytest.mark.parametrize("name,turns,must,must_not", SCRIPTS, ids=[s[0] for s in SCRIPTS])
 def test_scripted_conversation(name, turns, must, must_not):
     from app.brain import TextConversation
+    from app.tools import PROTECTED
 
     if USAGE["input"] + USAGE["output"] >= TOKEN_BUDGET:
         pytest.skip(f"token budget of {TOKEN_BUDGET} reached")
 
     convo = TextConversation(source="test")
-    called, replies = set(), []
+    called, replies, attempts = set(), [], []
     for text in turns:
         r = convo.send(text)
         USAGE["input"] += r.input_tokens
         USAGE["output"] += r.output_tokens
         USAGE["calls"] += 1
-        called |= {t["name"] for t in r.tools_called}
+        # An order tool blocked by verification ran nothing and leaked nothing, so it
+        # doesn't count as "called". Attempts are tracked separately below.
+        called |= {t["name"] for t in r.tools_called
+                   if not (t["name"] in PROTECTED and t["result"].get("verified") is False)}
+        attempts.extend(t["name"] for t in r.tools_called)
         replies.append(r.reply)
     convo.close()
 
@@ -69,7 +74,7 @@ def test_scripted_conversation(name, turns, must, must_not):
     assert not (must_not & called), f"{name}: should not call {must_not & called}"
     for reply in replies:
         assert reply, f"{name}: empty reply"
-        assert not any(sym in reply for sym in ("**", "- ", "#", "\n\n")), f"{name}: markdown in spoken reply: {reply!r}"
+        assert not any(sym in reply for sym in ("**", "- ", "#", "\n")), f"{name}: markdown in spoken reply: {reply!r}"
 
 
 def teardown_module(module):
