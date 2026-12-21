@@ -83,7 +83,7 @@ Only numbers from real runs go here. Note the machine and network with each tabl
 Vercel hosts the page and API only. The voice worker is a long-running process and
 must run elsewhere (your machine, LiveKit Cloud agent hosting, Railway, Render, or a VPS).
 
-1. Push the repo to GitHub and import it in Vercel. `vercel.json` routes everything to FastAPI.
+1. Push the repo to GitHub and import it in Vercel (Framework preset: FastAPI or Other). Vercel auto-detects the `app` in `app/main.py`; no rewrites needed.
 2. In Vercel, under Project Settings > Environment Variables, add: `ACCESS_PASSCODE`, `ACCESS_SECRET`,
    `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `ANTHROPIC_API_KEY`, `AGENT_NAME`, `LLM_MODEL`.
 3. Deploy. Every route redirects to `/login` until the passcode is entered; the paid
