@@ -7,6 +7,7 @@ Every function returns a dict the LLM can read; errors are returned as data
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -46,7 +47,7 @@ def spoken_to_digits(text: str) -> str:
     """
     out: list[str] = []
     repeat = 1
-    for tok in re.findall(r"[a-z]+|\d+", str(text or "").lower()):
+    for tok in _split_glued(re.findall(r"[a-z]+|\d+", str(text or "").lower())):
         if tok in _REPEAT_WORDS:
             repeat = _REPEAT_WORDS[tok]
             continue
@@ -57,6 +58,34 @@ def spoken_to_digits(text: str) -> str:
         out.append(digit[0] * repeat + digit[1:] if repeat > 1 else digit)
         repeat = 1
     return "".join(out)
+
+
+_GLUE_WORDS = sorted(list(_DIGIT_WORDS) + list(_REPEAT_WORDS), key=len, reverse=True)
+
+
+def _split_glued(tokens: list[str]) -> list[str]:
+    """Split number words that STT joined without a space ("sevenone" -> seven, one).
+
+    Seen in a real call: "four sevenone zero five" was searched as 405.
+    Only splits when the whole token is made of number words, so ordinary
+    words ("someone", "often") are left alone.
+    """
+    out: list[str] = []
+    for tok in tokens:
+        if tok.isdigit() or tok in _DIGIT_WORDS or tok in _REPEAT_WORDS:
+            out.append(tok)
+            continue
+        parts, rest = [], tok
+        while rest:
+            # skip "o" as a glue piece; it would split too eagerly
+            match = next((w for w in _GLUE_WORDS if w != "o" and rest.startswith(w)), None)
+            if not match:
+                parts = None
+                break
+            parts.append(match)
+            rest = rest[len(match):]
+        out.extend(parts if parts else [tok])
+    return out
 
 
 def _clean_order_id(order_id: str) -> str:
@@ -198,15 +227,22 @@ def escalate_to_human(reason: str, order_id: str | None = None) -> dict[str, Any
     return {"escalated": True, **ticket, "message": "A human agent will call back within 2 hours."}
 
 
-def _name_matches(said: str, customer: str) -> bool:
-    # Loose on purpose: STT mangles names ("Priyas Emma" for "Priya Sharma"), so any
-    # spoken word sharing its first 4 letters with a word of the real name counts.
-    said_words = [w for w in re.findall(r"[a-z]+", (said or "").lower()) if len(w) > 2]
-    cust_words = customer.lower().split()
-    return any(w[:4] == c[:4] for w in said_words for c in cust_words)
+def _name_matches(said: str | None, customer: str) -> bool:
+    """Loose on purpose: STT mangles names. Real examples from calls:
+    "Priyas Emma" for Priya Sharma, "Neha Ayer" for Sneha Iyer.
+    Accept if a word shares its first 4 letters with the real name, or if the
+    whole name is a close fuzzy match. Phone digits are the stricter check."""
+    said_clean = " ".join(re.findall(r"[a-z]+", (said or "").lower()))
+    if not said_clean:
+        return False
+    cust = customer.lower()
+    said_words = [w for w in said_clean.split() if len(w) > 2]
+    if any(w[:4] == c[:4] for w in said_words for c in cust.split()):
+        return True
+    return difflib.SequenceMatcher(None, said_clean, cust).ratio() >= 0.75
 
 
-def verify_caller(order_id: str, name: str = "", phone_last4: str = "") -> dict[str, Any]:
+def verify_caller(order_id: str, name: str | None = None, phone_last4: str | None = None) -> dict[str, Any]:
     """Check the caller owns an order: name on the order OR last 4 phone digits."""
     oid = _clean_order_id(order_id)
     order = _STORE["orders"].get(oid)

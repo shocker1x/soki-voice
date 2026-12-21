@@ -10,6 +10,7 @@ seconds to milliseconds and store them.
 from __future__ import annotations
 
 import asyncio
+import random
 import logging
 import time
 from typing import Any
@@ -21,10 +22,18 @@ from livekit.plugins import anthropic, cartesia, deepgram, silero
 
 from app import tools, trace
 from app.config import settings
-from app.prompts import GREETING_INSTRUCTIONS, build_system_prompt
+from app.prompts import build_system_prompt
 
 load_dotenv()
 log = logging.getLogger("soki")
+
+# Mirror all worker logs (ours and LiveKit's, including tool argument errors) to a
+# file, so failed tool calls can be read after the call instead of only on screen.
+settings.data_dir.mkdir(parents=True, exist_ok=True)
+_fh = logging.FileHandler(settings.data_dir / "worker.log", encoding="utf-8")
+_fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+_fh.setLevel(logging.INFO)
+logging.getLogger().addHandler(_fh)
 server = AgentServer()
 
 
@@ -58,15 +67,23 @@ class SokiSupportAgent(Agent):
         self.state = state
         self.support = tools.SupportSession()  # verified orders for this call
 
-    def _run(self, name: str, **args: Any) -> dict[str, Any]:
-        timer = trace.ToolTimer(self.state.call_id, self.state.turn_index, name, args)
+    def _run(self, tool_name: str, /, **args: Any) -> dict[str, Any]:
+        # tool_name is positional-only so tool arguments can themselves be called
+        # `name` (the caller's name) without clashing. That clash crashed
+        # verify_caller on every call before this fix.
+        # The LLM sends IDs as text ("four eight two one three") or numbers (48213);
+        # tools expect text, so normalise here. str(None) is avoided on purpose.
+        # LLMs often send null for optional fields they didn't use; drop those.
+        args = {k: (str(v) if isinstance(v, int) else v) for k, v in args.items() if v is not None}
+        log.info("tool %s %s", tool_name, args)
+        timer = trace.ToolTimer(self.state.call_id, self.state.turn_index, tool_name, args)
         with timer:
-            timer.result = self.support.run(name, args)
+            timer.result = self.support.run(tool_name, args)
         return timer.result
 
     # Each action is its own tool so the simulator can check the right one was used.
     @function_tool
-    async def lookup_order(self, context: RunContext, order_id: str) -> dict:
+    async def lookup_order(self, context: RunContext, order_id: str | int) -> dict:
         """Look up an order's status, items, ship and delivery dates.
 
         Args:
@@ -76,7 +93,7 @@ class SokiSupportAgent(Agent):
         return self._run("lookup_order", order_id=order_id)
 
     @function_tool
-    async def verify_caller(self, context: RunContext, order_id: str, name: str = "", phone_last4: str = "") -> dict:
+    async def verify_caller(self, context: RunContext, order_id: str | int, name: str | None = None, phone_last4: str | int | None = None) -> dict:
         """Confirm the caller owns an order before sharing or changing anything about it.
         Verify each order separately.
 
@@ -88,7 +105,7 @@ class SokiSupportAgent(Agent):
         return self._run("verify_caller", order_id=order_id, name=name, phone_last4=phone_last4)
 
     @function_tool
-    async def find_orders_by_phone(self, context: RunContext, phone_last4: str, name: str) -> dict:
+    async def find_orders_by_phone(self, context: RunContext, phone_last4: str | int, name: str) -> dict:
         """Find orders when the caller doesn't know the order number.
 
         Args:
@@ -98,17 +115,17 @@ class SokiSupportAgent(Agent):
         return self._run("find_orders_by_phone", phone_last4=phone_last4, name=name)
 
     @function_tool
-    async def check_return_eligibility(self, context: RunContext, order_id: str) -> dict:
+    async def check_return_eligibility(self, context: RunContext, order_id: str | int) -> dict:
         """Check if an order can be returned. Call before promising any return or refund."""
         return self._run("check_return_eligibility", order_id=order_id)
 
     @function_tool
-    async def initiate_return(self, context: RunContext, order_id: str, reason: str) -> dict:
+    async def initiate_return(self, context: RunContext, order_id: str | int, reason: str) -> dict:
         """Start a return, only after the caller confirms they want it."""
         return self._run("initiate_return", order_id=order_id, reason=reason)
 
     @function_tool
-    async def cancel_order(self, context: RunContext, order_id: str) -> dict:
+    async def cancel_order(self, context: RunContext, order_id: str | int) -> dict:
         """Cancel an order that has not shipped, only after the caller confirms."""
         return self._run("cancel_order", order_id=order_id)
 
@@ -123,7 +140,7 @@ class SokiSupportAgent(Agent):
         return self._run("get_policy")
 
     @function_tool
-    async def escalate_to_human(self, context: RunContext, reason: str, order_id: str | None = None) -> dict:
+    async def escalate_to_human(self, context: RunContext, reason: str, order_id: str | int | None = None) -> dict:
         """Transfer to a human for fraud, stolen or missing packages, double charges, a request for a human, or disputes outside policy."""
         return self._run("escalate_to_human", reason=reason, order_id=order_id)
 
@@ -132,6 +149,46 @@ def build_tts():
     if settings.tts_provider == "deepgram":
         return deepgram.TTS(model=settings.deepgram_tts_model, api_key=settings.deepgram_api_key)
     return cartesia.TTS(model=settings.tts_model, voice=settings.tts_voice, api_key=settings.cartesia_api_key)
+
+
+def build_turn_handling() -> dict:
+    """Turn-taking and latency settings, all from config so runs can be compared.
+
+    - semantic turn detection: a model judges if the caller finished their thought,
+      so we can reply after a short pause without cutting off "my order is... um".
+    - endpointing delays: how long to wait after the caller stops speaking.
+    - preemptive generation: start the LLM while still deciding if the turn ended,
+      hiding LLM time behind the end-of-turn wait. Costs extra tokens when discarded.
+    """
+    if settings.turn_detection == "semantic":
+        from livekit.agents import inference
+        detection = inference.TurnDetector()
+    else:
+        detection = "vad"
+    return {
+        "turn_detection": detection,
+        "endpointing": {"min_delay": settings.min_endpointing_delay, "max_delay": settings.max_endpointing_delay},
+        "preemptive_generation": {"enabled": settings.preemptive_generation},
+        "interruption": {"enabled": settings.allow_interruptions},
+    }
+
+
+async def start_background_audio(ctx: agents.JobContext, session: AgentSession) -> None:
+    """Quiet office ambience for the whole call, plus keyboard typing while the agent
+    is thinking (LLM or tool running). Fills dead air the way a real rep would.
+    Built-in clips from livekit-agents; volumes are in config."""
+    from livekit.agents import AudioConfig, BackgroundAudioPlayer, BuiltinAudioClip
+
+    player = BackgroundAudioPlayer(
+        ambient_sound=AudioConfig(BuiltinAudioClip.OFFICE_AMBIENCE, volume=settings.ambient_volume),
+        # Typing plays on only a fraction of thinking pauses (TYPING_PROBABILITY);
+        # the rest stay quiet apart from the ambience. Constant typing sounded fake.
+        thinking_sound=[
+            AudioConfig(BuiltinAudioClip.KEYBOARD_TYPING2, volume=settings.typing_volume, probability=settings.typing_probability),
+        ],
+    )
+    await player.start(room=ctx.room, agent_session=session)
+    ctx.add_shutdown_callback(player.aclose)
 
 
 def prewarm(proc: agents.JobProcess) -> None:
@@ -145,6 +202,7 @@ server.setup_fnc = prewarm
 @server.rtc_session(agent_name=settings.agent_name)
 async def soki_support(ctx: agents.JobContext) -> None:
     call_id = ctx.room.name
+    log.info("call %s started (worker build: fixed-greeting, nullable verify args)", call_id)
     state = CallState(call_id)
     trace.start_call(call_id, "livekit", settings.snapshot())
 
@@ -153,8 +211,7 @@ async def soki_support(ctx: agents.JobContext) -> None:
         llm=anthropic.LLM(model=settings.llm_model, api_key=settings.anthropic_api_key),
         tts=build_tts(),
         vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
-        allow_interruptions=settings.allow_interruptions,
-        # Phase 4 adds the semantic turn detector here behind TURN_DETECTION=semantic.
+        turn_handling=build_turn_handling(),
     )
 
     @session.on("conversation_item_added")
@@ -209,7 +266,11 @@ async def soki_support(ctx: agents.JobContext) -> None:
     ctx.add_shutdown_callback(_on_shutdown)
 
     await session.start(room=ctx.room, agent=SokiSupportAgent(state))
-    await session.generate_reply(instructions=GREETING_INSTRUCTIONS)
+    # Fixed greeting via TTS only: no LLM call, so it plays right away instead of
+    # waiting on a cold first LLM request (that took 13 s in an earlier call).
+    if settings.background_audio:
+        await start_background_audio(ctx, session)
+    await session.say(random.choice(settings.greeting.split("|")).strip(), allow_interruptions=True)
 
     # Hard cap on call length so a public demo cannot run up the bill.
     async def _call_timer() -> None:

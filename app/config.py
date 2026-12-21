@@ -46,8 +46,27 @@ class AppConfig:
     deepgram_tts_model: str = os.getenv("DEEPGRAM_TTS_MODEL", "aura-2-thalia-en")
 
     # Turn-taking (Phase 4 compares these)
-    turn_detection: str = os.getenv("TURN_DETECTION", "vad")  # vad | semantic
+    turn_detection: str = os.getenv("TURN_DETECTION", "semantic")  # vad | semantic
     allow_interruptions: bool = _bool("ALLOW_INTERRUPTIONS", "true")
+    # How long to wait after the caller stops before replying (seconds).
+    # min: wait when the turn detector is confident they're done.
+    # max: longest wait when it thinks they may continue ("my order is... um").
+    min_endpointing_delay: float = float(os.getenv("MIN_ENDPOINTING_DELAY", "0.4"))
+    max_endpointing_delay: float = float(os.getenv("MAX_ENDPOINTING_DELAY", "1.6"))
+    # Start the LLM before the turn is confirmed; discarded if the caller keeps talking.
+    preemptive_generation: bool = _bool("PREEMPTIVE_GENERATION", "true")
+
+    # Pipe-separated; one is picked at random per call so repeat callers don't hear a script.
+    greeting: str = os.getenv("GREETING", "Hi, thanks for calling Soki Rugs, this is Soki. How can I help?|"
+                              "Hey there, you've reached Soki Rugs. This is Soki, what can I do for you?|"
+                              "Hi, Soki Rugs, Soki speaking. How can I help you today?")
+
+    # Human-feel layer (each can be switched off to measure its effect)
+    human_style: bool = _bool("HUMAN_STYLE", "true")          # conversational prompt section
+    background_audio: bool = _bool("BACKGROUND_AUDIO", "true")  # office ambience + typing while thinking
+    ambient_volume: float = float(os.getenv("AMBIENT_VOLUME", "0.35"))
+    typing_volume: float = float(os.getenv("TYPING_VOLUME", "0.35"))
+    typing_probability: float = float(os.getenv("TYPING_PROBABILITY", "0.15"))  # 0 = never
 
     # Demo safety: cap call length so a public demo cannot run up a bill
     max_call_seconds: int = int(os.getenv("MAX_CALL_SECONDS", "300"))
@@ -67,6 +86,9 @@ class AppConfig:
             "tts_model": self.tts_model if self.tts_provider == "cartesia" else self.deepgram_tts_model,
             "tts_voice": self.tts_voice, "turn_detection": self.turn_detection,
             "allow_interruptions": self.allow_interruptions, "run_label": self.run_label,
+            "min_endpointing_delay": self.min_endpointing_delay, "max_endpointing_delay": self.max_endpointing_delay,
+            "preemptive_generation": self.preemptive_generation,
+            "human_style": self.human_style, "background_audio": self.background_audio,
         }
 
     def missing_voice_keys(self) -> list[str]:

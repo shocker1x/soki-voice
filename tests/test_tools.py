@@ -119,3 +119,11 @@ def test_return_tools_work_without_explicit_date(monkeypatch):
     monkeypatch.setenv("STORE_TODAY", "2026-11-28")
     assert tools.check_return_eligibility("48977")["eligible"] is True
     assert tools.initiate_return("48977", "too small")["started"] is True
+
+
+def test_glued_number_words_from_stt():
+    # Real call: STT joined "seven" and "one"; we searched 405 instead of 47105.
+    assert tools.spoken_to_digits("four sevenone zero five") == "47105"
+    assert tools.spoken_to_digits("fourseven onezero five") == "47105"
+    assert tools.spoken_to_digits("doubleseven") == "77"
+    assert tools.spoken_to_digits("someone said four eight two one three") == "48213"
