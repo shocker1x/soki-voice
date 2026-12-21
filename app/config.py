@@ -51,7 +51,7 @@ class AppConfig:
     # How long to wait after the caller stops before replying (seconds).
     # min: wait when the turn detector is confident they're done.
     # max: longest wait when it thinks they may continue ("my order is... um").
-    min_endpointing_delay: float = float(os.getenv("MIN_ENDPOINTING_DELAY", "0.4"))
+    min_endpointing_delay: float = float(os.getenv("MIN_ENDPOINTING_DELAY", "0.7"))
     max_endpointing_delay: float = float(os.getenv("MAX_ENDPOINTING_DELAY", "1.6"))
     # Start the LLM before the turn is confirmed; discarded if the caller keeps talking.
     preemptive_generation: bool = _bool("PREEMPTIVE_GENERATION", "true")
