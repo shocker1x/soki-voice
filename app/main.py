@@ -22,9 +22,14 @@ async def passcode_gate(request: Request, call_next):
     path = request.url.path
     if not auth.enabled() or path in auth.PUBLIC_PATHS or auth.cookie_valid(request.cookies.get(auth.COOKIE_NAME)):
         return await call_next(request)
-    if path.startswith("/api/") or request.method != "GET":
-        return JSONResponse({"detail": "Passcode required"}, status_code=401)
-    return RedirectResponse("/login", status_code=303)
+    # A browser opening a page asks for HTML: send it to the login page.
+    # fetch() calls from our JS and API clients get a 401 JSON instead.
+    # Decided by the Accept header, not the path, because on Vercel every request
+    # is routed through /api/index and the path can't be trusted for this.
+    wants_html = request.method == "GET" and "text/html" in request.headers.get("accept", "")
+    if wants_html:
+        return RedirectResponse("/login", status_code=303)
+    return JSONResponse({"detail": "Passcode required"}, status_code=401)
 
 
 class LoginIn(BaseModel):
