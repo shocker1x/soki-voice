@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Soki Voice · Access</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    body { display:grid; place-items:center; }
+    form { width:min(360px, 90vw); text-align:center; }
+    form h1 { font-family: var(--serif); font-weight:600; margin:0 0 .3rem; font-size:2rem; }
+    form input { width:100%; font:inherit; padding:.75rem 1rem; border-radius:999px; border:1px solid var(--line); background:#fff; margin-bottom:.8rem; outline:none; text-align:center; letter-spacing:.1em; }
+    form input:focus { border-color: var(--clay); box-shadow: 0 0 0 3px rgba(181,82,59,.15); }
+    form .btn { width:100%; }
+    #err { color: var(--clay-dark); font-size:.88rem; min-height:1.2em; margin-top:.8rem; }
+  </style>
+</head>
+<body>
+  <form id="f" class="card">
+    <h1>Soki</h1>
+    <p class="sub">Private demo. Enter the passcode you were given.</p>
+    <input id="pc" type="password" autocomplete="current-password" placeholder="Passcode" autofocus required />
+    <button type="submit" class="btn">Enter</button>
+    <div id="err"></div>
+  </form>
+  <script>
+    document.getElementById('f').onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: document.getElementById('pc').value }) });
+      if (r.ok) { location.href = '/'; return; }
+      document.getElementById('err').textContent = (await r.json()).detail || 'Wrong passcode';
+    };
+  </script>
+</body>
+</html>

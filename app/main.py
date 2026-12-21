@@ -4,17 +4,59 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import trace
+from app import auth, trace
 from app.config import settings
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="Soki Voice", version="0.2.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+@app.middleware("http")
+async def passcode_gate(request: Request, call_next):
+    """Block every route except the login page until the passcode cookie is set."""
+    path = request.url.path
+    if not auth.enabled() or path in auth.PUBLIC_PATHS or auth.cookie_valid(request.cookies.get(auth.COOKIE_NAME)):
+        return await call_next(request)
+    if path.startswith("/api/") or request.method != "GET":
+        return JSONResponse({"detail": "Passcode required"}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+class LoginIn(BaseModel):
+    passcode: str
+
+
+@app.get("/login")
+async def login_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+@app.post("/api/login")
+async def login(payload: LoginIn, request: Request) -> JSONResponse:
+    # Vercel puts the real client IP first in x-forwarded-for.
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()
+    if auth.locked_out(ip):
+        raise HTTPException(429, "Too many attempts. Try again in 15 minutes.")
+    if not auth.check_passcode(ip, payload.passcode):
+        raise HTTPException(401, "Wrong passcode")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(auth.COOKIE_NAME, auth.make_cookie(), max_age=auth.COOKIE_MAX_AGE,
+                    httponly=True, secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https",
+                    samesite="lax")
+    return resp
+
+
+@app.post("/api/logout")
+async def logout() -> JSONResponse:
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.COOKIE_NAME)
+    return resp
+
 
 # Text conversations kept in memory for the demo page (lost on restart; fine for dev).
 _text_sessions: dict[str, object] = {}

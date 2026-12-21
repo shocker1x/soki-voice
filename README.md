@@ -27,7 +27,7 @@ tests/test_conversations.py 10 scripted text conversations (needs ANTHROPIC_API_
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-worker.txt
 Copy-Item .env.example .env   # then fill in the keys
 ```
 
@@ -77,3 +77,18 @@ Only numbers from real runs go here. Note the machine and network with each tabl
 | Configuration | p50 e2e (ms) | p95 e2e (ms) | Turns | Notes |
 |---|---|---|---|---|
 | Baseline | | | | |
+
+## Deploy the web app to Vercel (private, passcode-protected)
+
+Vercel hosts the page and API only. The voice worker is a long-running process and
+must run elsewhere (your machine, LiveKit Cloud agent hosting, Railway, Render, or a VPS).
+
+1. Push the repo to GitHub and import it in Vercel. `vercel.json` routes everything to FastAPI.
+2. In Vercel, under Project Settings > Environment Variables, add: `ACCESS_PASSCODE`, `ACCESS_SECRET`,
+   `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `ANTHROPIC_API_KEY`, `AGENT_NAME`, `LLM_MODEL`.
+3. Deploy. Every route redirects to `/login` until the passcode is entered; the paid
+   endpoints (`/api/token`, `/api/chat`) return 401 without it.
+4. Run the worker with the same LiveKit keys so calls from the hosted page get an agent.
+
+Notes: traces on Vercel live in `/tmp` and are wiped between runs. Changing `ACCESS_PASSCODE`
+or `ACCESS_SECRET` logs everyone out. Five wrong attempts lock an IP out for 15 minutes.

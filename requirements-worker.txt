@@ -1,0 +1,9 @@
+# Voice worker + tests (local machine or worker host, not Vercel)
+-r requirements.txt
+pytest>=8.0
+# 1.8.12+ is needed for the multimodal turn detector used in Phase 4.
+livekit-agents>=1.8.12,<2
+livekit-plugins-deepgram>=1.8.12,<2
+livekit-plugins-cartesia>=1.8.12,<2
+livekit-plugins-anthropic>=1.8.12,<2
+livekit-plugins-silero>=1.8.12,<2

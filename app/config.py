@@ -17,7 +17,12 @@ def _bool(name: str, default: str) -> bool:
 @dataclass(frozen=True)
 class AppConfig:
     app_env: str = os.getenv("APP_ENV", "development")
-    data_dir: Path = Path(os.getenv("APP_DATA_DIR", "./data"))
+    # Vercel's filesystem is read-only except /tmp (and /tmp is wiped between runs).
+    data_dir: Path = Path(os.getenv("APP_DATA_DIR", "/tmp/soki-data" if os.getenv("VERCEL") else "./data"))
+
+    # Passcode gate for the hosted demo. Empty = no gate (local dev).
+    access_passcode: str = os.getenv("ACCESS_PASSCODE", "")
+    access_secret: str = os.getenv("ACCESS_SECRET", "")
 
     # LiveKit
     livekit_url: str = os.getenv("LIVEKIT_URL", "")

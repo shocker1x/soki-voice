@@ -3,39 +3,84 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Soki Voice</title>
+  <meta name="robots" content="noindex" />
+  <title>Soki · Voice Support</title>
+  <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; background:#0f172a; color:#e2e8f0; margin:0; padding:2rem; }
-    .panel { max-width:860px; margin:0 auto 1.5rem; background:#111827; border:1px solid #334155; border-radius:14px; padding:1.5rem; }
-    h1,h2 { margin-top:0 } button { background:#22c55e; color:#052e16; border:0; padding:.7rem 1.1rem; border-radius:999px; font-weight:700; cursor:pointer }
-    button.stop { background:#f87171; color:#450a0a } button:disabled { opacity:.5 }
-    input { width:70%; padding:.6rem; border-radius:8px; border:1px solid #475569; background:#020617; color:#e2e8f0 }
-    .muted { color:#94a3b8; font-size:.9rem } .msg { margin:.4rem 0 } .agent { color:#86efac }
-    table { width:100%; border-collapse:collapse; font-size:.85rem } td,th { border-bottom:1px solid #334155; padding:.35rem; text-align:left }
-  </style>
 </head>
 <body>
-  <div class="panel">
-    <h1>Soki Voice Agent</h1>
-    <p class="muted">Use a headset to avoid echo. Each call opens a new LiveKit room and the agent joins it.</p>
-    <button id="callBtn">Start call</button>
-    <span id="status" class="muted"></span>
-    <div id="transcript"></div>
-  </div>
+  <header>
+    <div class="brand"><h1>Soki</h1><span>Voice support for Soki Rugs</span></div>
+    <button id="logoutBtn" class="ghost">Lock</button>
+  </header>
 
-  <div class="panel">
-    <h2>Text mode</h2>
-    <p class="muted">Same brain and tools, no audio. Cheap for testing.</p>
-    <input id="textIn" placeholder="e.g. where is order 48213?" /> <button id="sendBtn">Send</button>
-    <div id="chatLog"></div>
-  </div>
+  <main>
+    <section class="card call-card">
+      <h2>Call Soki</h2>
+      <p class="sub">Use a headset to avoid echo. Try order 48213 as Priya Sharma.</p>
 
-  <div class="panel">
-    <h2>Recent calls</h2>
-    <div id="calls"></div>
-    <div id="callDetail"></div>
-  </div>
+      <!-- Rotary telephone. The handset rings while connecting and lifts when the call connects. -->
+      <svg class="phone" viewBox="-10 -24 250 224" aria-hidden="true">
+        <defs>
+          <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#c25c43" /><stop offset="1" stop-color="#8f3e2c" />
+          </linearGradient>
+          <linearGradient id="hs" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#b9543d" /><stop offset="1" stop-color="#7f3727" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="115" cy="186" rx="98" ry="8" fill="#4a3428" opacity=".12" />
+        <!-- ringing waves -->
+        <circle class="bell" cx="115" cy="62" r="70" fill="none" stroke="#b5523b" stroke-width="2" />
+        <!-- base -->
+        <path d="M40 82 Q115 66 190 82 L214 172 Q115 188 16 172 Z" fill="url(#body)" />
+        <path d="M48 86 Q115 74 182 86" stroke="#d8806a" stroke-width="2" fill="none" opacity=".6" />
+        <!-- cradle prongs -->
+        <rect x="56" y="64" width="12" height="22" rx="4" fill="#7f3727" />
+        <rect x="162" y="64" width="12" height="22" rx="4" fill="#7f3727" />
+        <!-- rotary dial -->
+        <circle cx="115" cy="128" r="36" fill="#f3e9da" stroke="#7f3727" stroke-width="3" />
+        <g fill="#c9b8a2">
+          <circle cx="115" cy="102" r="5.5" /><circle cx="130.4" cy="107" r="5.5" /><circle cx="139.9" cy="120.1" r="5.5" />
+          <circle cx="139.9" cy="135.9" r="5.5" /><circle cx="130.4" cy="149" r="5.5" /><circle cx="115" cy="154" r="5.5" />
+          <circle cx="99.6" cy="149" r="5.5" /><circle cx="90.1" cy="135.9" r="5.5" /><circle cx="90.1" cy="120.1" r="5.5" />
+          <circle cx="99.6" cy="107" r="5.5" />
+        </g>
+        <circle cx="115" cy="128" r="11" fill="#b5523b" />
+        <path d="M148 140 L156 150" stroke="#4a3428" stroke-width="3" stroke-linecap="round" />
+        <!-- curly cord -->
+        <path class="cord" fill="none" stroke="#4a3428" stroke-width="3" stroke-dasharray="3 2" stroke-linecap="round" />
+        <!-- handset -->
+        <g class="handset">
+          <path d="M44 56 Q115 40 186 56 L186 64 Q115 50 44 64 Z" fill="url(#hs)" />
+          <rect x="26" y="52" width="34" height="20" rx="9" fill="url(#hs)" />
+          <rect x="170" y="52" width="34" height="20" rx="9" fill="url(#hs)" />
+          <path d="M70 50 Q115 40 160 50" stroke="#e0937e" stroke-width="2" fill="none" opacity=".7" />
+        </g>
+      </svg>
+
+      <div class="status"><span class="dot"></span><span id="status">Ready</span><span id="timer" class="timer"></span></div>
+      <button id="callBtn" class="btn">Start call</button>
+      <div id="transcript" class="transcript"></div>
+    </section>
+
+    <section class="card">
+      <h2>Text mode</h2>
+      <p class="sub">Same agent and tools, no audio. Cheaper for quick tests.</p>
+      <div id="chatLog" class="chat-log"></div>
+      <div class="composer">
+        <input id="textIn" placeholder="Type a message…" autocomplete="off" />
+        <button id="sendBtn" class="btn">Send</button>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>Recent calls</h2>
+      <p class="sub">Click a call to see where each turn's time went (ms).</p>
+      <div id="calls"></div>
+      <div id="callDetail" class="detail"></div>
+    </section>
+  </main>
   <script src="/static/app.js"></script>
 </body>
 </html>
