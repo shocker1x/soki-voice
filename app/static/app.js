@@ -7,6 +7,7 @@ let agentTimeout = null;
 
 // Page state drives the phone animation via CSS: idle | ringing | on-call
 function setState(state, text) {
+  if (state === 'idle') stopTimer();
   document.body.classList.toggle('ringing', state === 'ringing');
   document.body.classList.toggle('on-call', state === 'on-call');
   $('status').textContent = text;
@@ -15,7 +16,8 @@ function setState(state, text) {
 function startTimer() {
   // Only one timer: the agent publishes several audio tracks (voice + background audio),
   // and each used to start its own interval, so hang-up left one running.
-  if (timerId) return;
+  // Also never start once the call has ended (a late track event could restart it).
+  if (timerId || !room) return;
   const t0 = Date.now();
   timerId = setInterval(() => {
     const s = Math.floor((Date.now() - t0) / 1000);
