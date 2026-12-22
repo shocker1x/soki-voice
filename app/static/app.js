@@ -159,7 +159,7 @@ const money = (n) => `$${Number(n).toLocaleString()}`;
 function sayLine(text) { return `<span class="say" data-say="${esc(text)}">${esc(text)}</span>`; }
 async function loadDemoData() {
   const resp = await fetch('/api/demo-data');
-  if (!resp.ok) return;
+  if (!resp.ok) { $('demoOrders').innerHTML = `<div class="empty">Couldn't load test data (HTTP ${resp.status}).</div>`; return; }
   const d = await resp.json();
   $('demoOrders').innerHTML = `<div style="overflow-x:auto"><table><tr><th>Order</th><th>Customer</th><th>Phone last 4</th><th>Status</th><th>Item</th><th>What it tests</th><th>Try saying</th></tr>${d.orders
     .map((o) => `<tr><td class="mono">${esc(o.order_id)}</td><td>${esc(o.customer)}</td><td class="mono">${esc(o.phone_last4)}</td><td><span class="pill">${esc(o.status)}</span></td><td>${esc(o.items.join(', '))}<br><span class="sub">${money(o.total)}</span></td><td>${esc(o.tests)}</td><td>${sayLine(o.try_saying)}</td></tr>`)

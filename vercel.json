@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "app/main.py": {
-      "excludeFiles": "{tests/**,_to_delete/**,data/**,scripts/**}"
+      "excludeFiles": "{tests/**,_to_delete/**,scripts/**}"
     }
   }
 }

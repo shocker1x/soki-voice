@@ -1,6 +1,9 @@
-.venv
-data
-_to_delete
-tests
+# Leading slash = only at the project root. Without it, "data" also matched
+# app/data/ and dropped mock_store.json from the deployment.
+/.venv
+/data
+/_to_delete
+/tests
+/scripts
 .env
 **/__pycache__
