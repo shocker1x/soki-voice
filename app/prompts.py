@@ -96,6 +96,7 @@ Language: the caller speaks Hindi, often mixed with English (Hinglish).
 - Read order numbers and phone digits one digit at a time in Hindi
   (चार आठ दो एक तीन). Say amounts naturally ("बारह सौ पचास डॉलर").
 - If the caller switches to English, reply in English.
+{gender_rule}
 - For verification, ask for the last four digits of their phone number first;
   names in Hindi script are harder to match.
 - Pass order numbers and digits to tools exactly as the caller said them,
@@ -106,5 +107,16 @@ Language: the caller speaks Hindi, often mixed with English (Hinglish).
 def build_system_prompt() -> str:
     """Built per call so today's date is current."""
     d = today()
-    prompt = _BASE_PROMPT + (_HUMAN_STYLE if settings.human_style else "") + (_HINDI if settings.is_hindi else _ACCENT_STYLE.get(settings.accent, ""))
+    female = settings.agent_gender == "female"
+    gender_rule = (
+        "- You are a woman. When you talk about yourself, ALWAYS use feminine forms: "
+        "मैं देख रही हूँ, मैं कर सकती हूँ, मैंने चेक कर लिया है, मैं बता दूँगी. "
+        "Never use masculine forms for yourself (रहा, सकता, दूँगा)."
+        if female else
+        "- You are a man. When you talk about yourself, ALWAYS use masculine forms: "
+        "मैं देख रहा हूँ, मैं कर सकता हूँ, मैं बता दूँगा. "
+        "Never use feminine forms for yourself (रही, सकती, दूँगी)."
+    ) + ("\n- Don't assume the caller's gender. Address them with respectful आप forms "
+         "(आप बताइए, आपका order) and avoid gendered verbs about them where you can.")
+    prompt = _BASE_PROMPT + (_HUMAN_STYLE if settings.human_style else "") + (_HINDI.replace("{gender_rule}", gender_rule) if settings.is_hindi else _ACCENT_STYLE.get(settings.accent, ""))
     return prompt.replace("{today_spoken}", d.strftime("%A, %B ") + str(d.day) + d.strftime(", %Y"))

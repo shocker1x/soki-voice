@@ -59,7 +59,9 @@ class AppConfig:
     voice_british: str = os.getenv("TTS_VOICE_BRITISH", "")
     voice_indian: str = os.getenv("TTS_VOICE_INDIAN", "")
     voice_hindi: str = os.getenv("TTS_VOICE_HINDI", "")
-    greeting_hindi: str = os.getenv("GREETING_HINDI", "नमस्ते, Soki Rugs में कॉल करने के लिए धन्यवाद। मैं Soki बोल रही हूँ। बताइए, मैं आपकी क्या मदद कर सकती हूँ?")
+    # Soki's gender. Must match the chosen voice; Hindi verbs agree with the speaker.
+    agent_gender: str = os.getenv("AGENT_GENDER", "female").strip().lower()
+    greeting_hindi: str = os.getenv("GREETING_HINDI", "")
     deepgram_tts_model: str = os.getenv("DEEPGRAM_TTS_MODEL", "aura-2-thalia-en")
 
     # Turn-taking (Phase 4 compares these)
@@ -112,7 +114,13 @@ class AppConfig:
 
     @property
     def greetings(self) -> list[str]:
-        raw = self.greeting_hindi if self.is_hindi else self.greeting
+        if self.agent_gender not in ("female", "male"):
+            raise SystemExit(f"AGENT_GENDER must be female or male, got {self.agent_gender!r}")
+        default_hindi = ("नमस्ते, Soki Rugs में कॉल करने के लिए धन्यवाद। मैं Soki बोल {r} हूँ। "
+                         "बताइए, मैं आपकी क्या मदद कर {s} हूँ?").format(
+            r="रही" if self.agent_gender == "female" else "रहा",
+            s="सकती" if self.agent_gender == "female" else "सकता")
+        raw = (self.greeting_hindi or default_hindi) if self.is_hindi else self.greeting
         return [g.strip() for g in raw.split("|") if g.strip()]
 
     @property
@@ -149,7 +157,7 @@ class AppConfig:
             "stt_model": self.stt_model, "stt_language": self.stt_language,
             "llm_model": self.llm_model, "tts_provider": self.tts_provider,
             "tts_model": self.tts_model if self.tts_provider == "cartesia" else self.deepgram_tts_model,
-            "agent_language": self.agent_language, "accent": self.accent, "tts_voice": self._voice_or_none(),
+            "agent_language": self.agent_language, "agent_gender": self.agent_gender, "accent": self.accent, "tts_voice": self._voice_or_none(),
             "turn_detection": self.turn_detection,
             "allow_interruptions": self.allow_interruptions, "run_label": self.run_label,
             "min_endpointing_delay": self.min_endpointing_delay, "max_endpointing_delay": self.max_endpointing_delay,
