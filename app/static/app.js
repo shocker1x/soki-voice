@@ -13,13 +13,16 @@ function setState(state, text) {
 }
 
 function startTimer() {
+  // Only one timer: the agent publishes several audio tracks (voice + background audio),
+  // and each used to start its own interval, so hang-up left one running.
+  if (timerId) return;
   const t0 = Date.now();
   timerId = setInterval(() => {
     const s = Math.floor((Date.now() - t0) / 1000);
     $('timer').textContent = `· ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }, 500);
 }
-function stopTimer() { clearInterval(timerId); $('timer').textContent = ''; }
+function stopTimer() { clearInterval(timerId); timerId = null; $('timer').textContent = ''; }
 
 function bubble(container, who, html) {
   const el = document.createElement('div');
@@ -50,7 +53,9 @@ async function startCall() {
   // The handset lifts when the agent's voice arrives, i.e. when the call is really answered.
   room.on(RoomEvent.TrackSubscribed, (track) => {
     if (track.kind !== Track.Kind.Audio) return;
-    document.body.appendChild(track.attach());
+    const el = track.attach();
+    el.dataset.agentAudio = '1';
+    document.body.appendChild(el);
     setState('on-call', 'Connected');
     startTimer();
   });
@@ -85,7 +90,9 @@ async function startCall() {
 }
 
 function endCallUi() {
+  if (!room && !timerId) return; // already cleaned up (hang-up and Disconnected both call this)
   room = null;
+  document.querySelectorAll('audio[data-agent-audio]').forEach((a) => a.remove());
   clearTimeout(agentTimeout);
   stopTimer();
   setState('idle', 'Call ended');
@@ -95,7 +102,12 @@ function endCallUi() {
 }
 
 $('callBtn').onclick = async () => {
-  if (room) { await room.disconnect(); return; }
+  if (room) {
+    const r = room;
+    endCallUi(); // update the UI right away instead of waiting for the Disconnected event
+    await r.disconnect();
+    return;
+  }
   try { await startCall(); } catch (e) { setState('idle', 'Error: ' + e.message); $('callBtn').disabled = false; room = null; }
 };
 
