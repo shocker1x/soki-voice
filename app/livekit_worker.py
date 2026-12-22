@@ -146,9 +146,12 @@ class SokiSupportAgent(Agent):
 
 
 def build_tts():
+    if settings.tts_provider == "deepgram" and settings.is_hindi:
+        raise SystemExit("Deepgram Aura has no Hindi voices; use TTS_PROVIDER=cartesia for AGENT_LANGUAGE=hindi")
     if settings.tts_provider == "deepgram":
         return deepgram.TTS(model=settings.deepgram_tts_model, api_key=settings.deepgram_api_key)
-    return cartesia.TTS(model=settings.tts_model, voice=settings.tts_voice, api_key=settings.cartesia_api_key)
+    return cartesia.TTS(model=settings.tts_model, voice=settings.tts_voice, language=settings.tts_language,
+                        api_key=settings.cartesia_api_key)
 
 
 def build_turn_handling() -> dict:
@@ -270,7 +273,7 @@ async def soki_support(ctx: agents.JobContext) -> None:
     # waiting on a cold first LLM request (that took 13 s in an earlier call).
     if settings.background_audio:
         await start_background_audio(ctx, session)
-    await session.say(random.choice(settings.greeting.split("|")).strip(), allow_interruptions=True)
+    await session.say(random.choice(settings.greetings), allow_interruptions=True)
 
     # Hard cap on call length so a public demo cannot run up the bill.
     async def _call_timer() -> None:

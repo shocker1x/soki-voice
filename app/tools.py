@@ -34,7 +34,17 @@ def today() -> date:
 _DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2",
                 "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
                 "eight": "8", "nine": "9"}
-_REPEAT_WORDS = {"double": 2, "triple": 3}
+# Hindi digits: Devanagari words and numerals are always on (no clash with English).
+_DIGIT_WORDS.update({"शून्य": "0", "जीरो": "0", "ज़ीरो": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4",
+                     "पांच": "5", "पाँच": "5", "छह": "6", "छः": "6", "छै": "6", "सात": "7", "आठ": "8", "नौ": "9"})
+_DIGIT_WORDS.update({d: str(i) for i, d in enumerate("०१२३४५६७८९")})
+# Romanized Hindi only in Hindi mode: "do", "ek" would clash with English words otherwise.
+_ROMAN_HINDI = {"shunya": "0", "ek": "1", "do": "2", "teen": "3", "tin": "3", "char": "4", "chaar": "4",
+                "paanch": "5", "panch": "5", "chhah": "6", "chhe": "6", "che": "6", "saat": "7", "aath": "8", "nau": "9"}
+if os.getenv("AGENT_LANGUAGE", "english").strip().lower() == "hindi":
+    _DIGIT_WORDS.update(_ROMAN_HINDI)
+_REPEAT_WORDS = {"double": 2, "triple": 3, "डबल": 2, "ट्रिपल": 3}
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
 def spoken_to_digits(text: str) -> str:
@@ -45,9 +55,11 @@ def spoken_to_digits(text: str) -> str:
     ("four eight two one three" came back as 482113 in a real call).
     Handles: "four eight two one three", "48 213", "#48213", "double seven", "oh".
     """
+    # Devanagari numerals (४८२१३) -> ASCII first; \d would otherwise keep them as-is.
+    text = str(text or "").translate(_DEVANAGARI_DIGITS)
     out: list[str] = []
     repeat = 1
-    for tok in _split_glued(re.findall(r"[a-z]+|\d+", str(text or "").lower())):
+    for tok in _split_glued(re.findall(r"[a-z]+|[\u0900-\u0963\u0970-\u097f]+|[\u0966-\u096f]|\d+", str(text or "").lower())):
         if tok in _REPEAT_WORDS:
             repeat = _REPEAT_WORDS[tok]
             continue

@@ -87,8 +87,24 @@ _ACCENT_STYLE = {
 }
 
 
+_HINDI = """
+Language: the caller speaks Hindi, often mixed with English (Hinglish).
+- Reply in natural, everyday spoken Hindi written in Devanagari, the way a friendly
+  Indian support rep talks. Mixing in common English words is fine and natural
+  (order, return, refund, delivery, rug, phone number). Avoid formal, bookish Hindi.
+- Keep brand and product names in English: Soki Rugs, Ivory Wool Rug.
+- Read order numbers and phone digits one digit at a time in Hindi
+  (चार आठ दो एक तीन). Say amounts naturally ("बारह सौ पचास डॉलर").
+- If the caller switches to English, reply in English.
+- For verification, ask for the last four digits of their phone number first;
+  names in Hindi script are harder to match.
+- Pass order numbers and digits to tools exactly as the caller said them,
+  even in Hindi words. The tools understand them.
+"""
+
+
 def build_system_prompt() -> str:
     """Built per call so today's date is current."""
     d = today()
-    prompt = _BASE_PROMPT + (_HUMAN_STYLE if settings.human_style else "") + _ACCENT_STYLE.get(settings.accent, "")
+    prompt = _BASE_PROMPT + (_HUMAN_STYLE if settings.human_style else "") + (_HINDI if settings.is_hindi else _ACCENT_STYLE.get(settings.accent, ""))
     return prompt.replace("{today_spoken}", d.strftime("%A, %B ") + str(d.day) + d.strftime(", %Y"))

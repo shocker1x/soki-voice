@@ -127,3 +127,12 @@ def test_glued_number_words_from_stt():
     assert tools.spoken_to_digits("fourseven onezero five") == "47105"
     assert tools.spoken_to_digits("doubleseven") == "77"
     assert tools.spoken_to_digits("someone said four eight two one three") == "48213"
+
+
+def test_hindi_spoken_numbers():
+    # Devanagari words, Devanagari numerals and mixed forms that Hindi STT can return.
+    assert tools.spoken_to_digits("चार आठ दो एक तीन") == "48213"
+    assert tools.spoken_to_digits("४८२१३") == "48213"
+    assert tools.spoken_to_digits("चार सात एक ज़ीरो पाँच") == "47105"
+    assert tools.spoken_to_digits("चार आठ नौ डबल सात") == "48977"
+    assert tools.spoken_to_digits("मेरा order 48213 है") == "48213"

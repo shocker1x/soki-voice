@@ -40,11 +40,13 @@ class AppConfig:
 
     # Models and voices (swap here, never in code)
     stt_model: str = os.getenv("STT_MODEL", "nova-3")
-    stt_language: str = os.getenv("STT_LANGUAGE", "en")
+    # Conversation language: english | hindi. Hindi switches STT, TTS, prompt and greeting.
+    agent_language: str = os.getenv("AGENT_LANGUAGE", "english").strip().lower()
+    _stt_language: str = os.getenv("STT_LANGUAGE", "")
     llm_model: str = os.getenv("LLM_MODEL", "claude-haiku-4-5")
     llm_max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "300"))
     tts_provider: str = os.getenv("TTS_PROVIDER", "cartesia")  # cartesia | deepgram
-    tts_model: str = os.getenv("TTS_MODEL", "sonic-3")
+    _tts_model: str = os.getenv("TTS_MODEL", "")
     # Agent accent: american | british | indian. Each maps to a Cartesia voice ID.
     # Find IDs with: python scripts/list_voices.py british
     accent: str = os.getenv("ACCENT", "american").strip().lower()
@@ -52,6 +54,8 @@ class AppConfig:
     voice_american: str = os.getenv("TTS_VOICE_AMERICAN", "")
     voice_british: str = os.getenv("TTS_VOICE_BRITISH", "")
     voice_indian: str = os.getenv("TTS_VOICE_INDIAN", "")
+    voice_hindi: str = os.getenv("TTS_VOICE_HINDI", "")
+    greeting_hindi: str = os.getenv("GREETING_HINDI", "नमस्ते, Soki Rugs में कॉल करने के लिए धन्यवाद। मैं Soki बोल रही हूँ। बताइए, मैं आपकी क्या मदद कर सकती हूँ?")
     deepgram_tts_model: str = os.getenv("DEEPGRAM_TTS_MODEL", "aura-2-thalia-en")
 
     # Turn-taking (Phase 4 compares these)
@@ -84,9 +88,37 @@ class AppConfig:
     run_label: str = os.getenv("RUN_LABEL", "baseline")
 
     @property
+    def is_hindi(self) -> bool:
+        if self.agent_language not in ("english", "hindi"):
+            raise SystemExit(f"AGENT_LANGUAGE must be english or hindi, got {self.agent_language!r}")
+        return self.agent_language == "hindi"
+
+    @property
+    def stt_language(self) -> str:
+        return self._stt_language or ("hi" if self.is_hindi else "en")
+
+    @property
+    def tts_model(self) -> str:
+        # Hindi needs a model that supports it; sonic-3.6 does (incl. romanized Hindi).
+        return self._tts_model or ("sonic-3.6" if self.is_hindi else "sonic-3")
+
+    @property
+    def tts_language(self) -> str:
+        return "hi" if self.is_hindi else "en"
+
+    @property
+    def greetings(self) -> list[str]:
+        raw = self.greeting_hindi if self.is_hindi else self.greeting
+        return [g.strip() for g in raw.split("|") if g.strip()]
+
+    @property
     def tts_voice(self) -> str:
         """Voice for the chosen accent. American falls back to TTS_VOICE; others must be set,
         because silently using an American voice for ACCENT=british would be misleading."""
+        if self.is_hindi:
+            if not self.voice_hindi:
+                raise SystemExit("Set TTS_VOICE_HINDI in .env. Find one with: python scripts/list_voices.py hindi")
+            return self.voice_hindi
         if self.accent not in ACCENTS:
             raise SystemExit(f"ACCENT must be one of {', '.join(ACCENTS)}, got {self.accent!r}")
         voice = {"american": self.voice_american or self._voice_default,
@@ -113,7 +145,7 @@ class AppConfig:
             "stt_model": self.stt_model, "stt_language": self.stt_language,
             "llm_model": self.llm_model, "tts_provider": self.tts_provider,
             "tts_model": self.tts_model if self.tts_provider == "cartesia" else self.deepgram_tts_model,
-            "accent": self.accent, "tts_voice": self._voice_or_none(),
+            "agent_language": self.agent_language, "accent": self.accent, "tts_voice": self._voice_or_none(),
             "turn_detection": self.turn_detection,
             "allow_interruptions": self.allow_interruptions, "run_label": self.run_label,
             "min_endpointing_delay": self.min_endpointing_delay, "max_endpointing_delay": self.max_endpointing_delay,
