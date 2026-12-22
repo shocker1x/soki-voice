@@ -42,7 +42,11 @@ class AppConfig:
     stt_model: str = os.getenv("STT_MODEL", "nova-3")
     # Conversation language: english | hindi. Hindi switches STT, TTS, prompt and greeting.
     agent_language: str = os.getenv("AGENT_LANGUAGE", "english").strip().lower()
+    # STT_LANGUAGE / TTS_MODEL apply to English only; Hindi has its own so an old
+    # English .env can't silently put Hindi calls through English speech-to-text.
     _stt_language: str = os.getenv("STT_LANGUAGE", "")
+    _stt_language_hindi: str = os.getenv("STT_LANGUAGE_HINDI", "hi")
+    _tts_model_hindi: str = os.getenv("TTS_MODEL_HINDI", "sonic-3.6")
     llm_model: str = os.getenv("LLM_MODEL", "claude-haiku-4-5")
     llm_max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "300"))
     tts_provider: str = os.getenv("TTS_PROVIDER", "cartesia")  # cartesia | deepgram
@@ -95,12 +99,12 @@ class AppConfig:
 
     @property
     def stt_language(self) -> str:
-        return self._stt_language or ("hi" if self.is_hindi else "en")
+        return self._stt_language_hindi if self.is_hindi else (self._stt_language or "en")
 
     @property
     def tts_model(self) -> str:
         # Hindi needs a model that supports it; sonic-3.6 does (incl. romanized Hindi).
-        return self._tts_model or ("sonic-3.6" if self.is_hindi else "sonic-3")
+        return self._tts_model_hindi if self.is_hindi else (self._tts_model or "sonic-3")
 
     @property
     def tts_language(self) -> str:

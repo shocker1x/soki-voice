@@ -205,7 +205,8 @@ server.setup_fnc = prewarm
 @server.rtc_session(agent_name=settings.agent_name)
 async def soki_support(ctx: agents.JobContext) -> None:
     call_id = ctx.room.name
-    log.info("call %s started (worker build: fixed-greeting, nullable verify args)", call_id)
+    log.info("call %s started: language=%s stt=%s/%s tts=%s/%s", call_id, settings.agent_language,
+             settings.stt_model, settings.stt_language, settings.tts_model, settings.tts_language)
     state = CallState(call_id)
     trace.start_call(call_id, "livekit", settings.snapshot())
 
