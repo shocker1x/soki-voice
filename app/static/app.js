@@ -129,6 +129,7 @@ async function sendText() {
   const tools = data.tools.length ? `${data.tools.join(', ')} · ` : '';
   pending.innerHTML = `${esc(data.reply)}<span class="meta">${esc(tools)}${data.llm_ms} ms</span>`;
   loadCalls();
+loadDemoData();
 }
 $('sendBtn').onclick = sendText;
 $('textIn').addEventListener('keydown', (e) => e.key === 'Enter' && sendText());
@@ -153,5 +154,29 @@ async function showCall(id) {
   $('callDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+// ---- Test data panel ----
+const money = (n) => `$${Number(n).toLocaleString()}`;
+function sayLine(text) { return `<span class="say" data-say="${esc(text)}">${esc(text)}</span>`; }
+async function loadDemoData() {
+  const resp = await fetch('/api/demo-data');
+  if (!resp.ok) return;
+  const d = await resp.json();
+  $('demoOrders').innerHTML = `<div style="overflow-x:auto"><table><tr><th>Order</th><th>Customer</th><th>Phone last 4</th><th>Status</th><th>Item</th><th>What it tests</th><th>Try saying</th></tr>${d.orders
+    .map((o) => `<tr><td class="mono">${esc(o.order_id)}</td><td>${esc(o.customer)}</td><td class="mono">${esc(o.phone_last4)}</td><td><span class="pill">${esc(o.status)}</span></td><td>${esc(o.items.join(', '))}<br><span class="sub">${money(o.total)}</span></td><td>${esc(o.tests)}</td><td>${sayLine(o.try_saying)}</td></tr>`)
+    .join('')}</table></div>`;
+  $('demoExtra').innerHTML = d.other_scenarios
+    .map((x) => `<div class="tip"><span class="label">${esc(x.tests)}</span>${sayLine(x.try_saying)}</div>`).join('');
+  $('demoProducts').innerHTML = d.products
+    .map((p) => `<div class="tip"><span class="label">${esc(p.category)} · ${esc(p.sizes.join(', '))}</span>${esc(p.name)}, from ${money(p.price_from)}${p.in_stock ? '' : ' <span class="stock-no">(out of stock)</span>'}</div>`).join('');
+  // Click a line to copy it, or drop it into the text-mode box.
+  document.querySelectorAll('.say').forEach((el) => (el.onclick = async () => {
+    $('textIn').value = el.dataset.say;
+    try { await navigator.clipboard.writeText(el.dataset.say); } catch (e) { /* clipboard may be blocked; text box still filled */ }
+    el.classList.add('copied');
+    setTimeout(() => el.classList.remove('copied'), 1200);
+  }));
+}
+
 $('logoutBtn').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/login'; };
 loadCalls();
+loadDemoData();

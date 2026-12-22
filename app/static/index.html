@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
   <title>Soki · Voice Support</title>
-  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
 </head>
 <body>
@@ -75,12 +75,22 @@
     </section>
 
     <section class="card wide">
+      <h2>Test data</h2>
+      <p class="sub">Fake demo orders. Verify with the name or the last four phone digits, then try a scenario. Click a line to copy it.</p>
+      <div id="demoOrders"></div>
+      <div class="demo-grid">
+        <div><h3>Other things to try</h3><div id="demoExtra"></div></div>
+        <div><h3>Products</h3><div id="demoProducts"></div></div>
+      </div>
+    </section>
+
+    <section class="card wide">
       <h2>Recent calls</h2>
       <p class="sub">Click a call to see where each turn's time went (ms).</p>
       <div id="calls"></div>
       <div id="callDetail" class="detail"></div>
     </section>
   </main>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

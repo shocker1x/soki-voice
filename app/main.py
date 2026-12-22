@@ -116,6 +116,39 @@ async def chat(payload: ChatIn) -> dict[str, object]:
             "tools": [t["name"] for t in result.tools_called], "llm_ms": round(result.llm_ms)}
 
 
+@app.get("/api/demo-data")
+async def demo_data() -> dict[str, object]:
+    """Mock orders and products for testers, with what each order is good for testing.
+    Behind the passcode like everything else. All of this is fake demo data."""
+    from app import tools
+
+    scenarios = []
+    for oid, o in tools._STORE["orders"].items():
+        ret = tools.check_return_eligibility(oid)
+        if o["status"] == "processing":
+            tests, say = "Not shipped yet, can be cancelled", f"Please cancel order {oid}."
+        elif o["status"] == "delayed":
+            tests, say = "Delayed delivery, frustrated caller", f"Where is my order {oid}? It's late."
+        elif o["status"] == "in_transit":
+            tests, say = "Order status and delivery date", f"Where is my order {oid}?"
+        elif ret.get("eligible"):
+            tests, say = f"Return allowed until {ret['return_by']}", f"I want to return order {oid}."
+        else:
+            tests, say = ret.get("reason", "Return not allowed"), f"Can I get a refund for order {oid}?"
+        scenarios.append({"order_id": oid, "customer": o["customer"], "phone_last4": o["phone_last4"],
+                          "status": o["status"].replace("_", " "), "items": [i["name"] for i in o["items"]],
+                          "total": o["total"], "tests": tests, "try_saying": say})
+    products = [{"name": p["name"], "category": p["category"], "price_from": p["price_from"],
+                 "in_stock": p["in_stock"], "sizes": p["sizes"]} for p in tools._STORE["products"]]
+    extra = [
+        {"tests": "Forgot order number", "try_saying": "I forgot my order number. I'm Priya Sharma, phone ends 3321."},
+        {"tests": "Wrong person (should be refused)", "try_saying": "I'm Rahul Verma, check order 48213."},
+        {"tests": "Escalation", "try_saying": "I was charged twice for my order."},
+        {"tests": "Product question", "try_saying": "Do you have wool rugs under two thousand dollars?"},
+    ]
+    return {"orders": scenarios, "products": products, "other_scenarios": extra}
+
+
 @app.get("/api/calls")
 async def calls() -> list[dict[str, object]]:
     return trace.list_calls()
