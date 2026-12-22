@@ -78,8 +78,17 @@ GREETING_INSTRUCTIONS = "Greet the caller in one short sentence as Soki from Sok
 
 
 
+# Light wording hints so the words match the voice. Store prices stay in dollars.
+_ACCENT_STYLE = {
+    "american": "",
+    "british": "\nUse natural British English wording, e.g. \"lovely\", \"no worries\", \"brilliant\", \"cheers\", sparingly.\n",
+    "indian": "\nUse natural Indian English wording, warm and polite, e.g. \"sure, no problem\", \"just one minute\", "
+              "\"I'll check that for you\". Don't overdo it or use stereotypes.\n",
+}
+
+
 def build_system_prompt() -> str:
     """Built per call so today's date is current."""
     d = today()
-    prompt = _BASE_PROMPT + (_HUMAN_STYLE if settings.human_style else "")
+    prompt = _BASE_PROMPT + (_HUMAN_STYLE if settings.human_style else "") + _ACCENT_STYLE.get(settings.accent, "")
     return prompt.replace("{today_spoken}", d.strftime("%A, %B ") + str(d.day) + d.strftime(", %Y"))

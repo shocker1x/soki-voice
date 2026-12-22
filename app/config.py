@@ -14,6 +14,9 @@ def _bool(name: str, default: str) -> bool:
     return os.getenv(name, default).strip().lower() in ("1", "true", "yes")
 
 
+ACCENTS = {"american": "en-US", "british": "en-GB", "indian": "en-IN"}
+
+
 @dataclass(frozen=True)
 class AppConfig:
     app_env: str = os.getenv("APP_ENV", "development")
@@ -42,7 +45,13 @@ class AppConfig:
     llm_max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "300"))
     tts_provider: str = os.getenv("TTS_PROVIDER", "cartesia")  # cartesia | deepgram
     tts_model: str = os.getenv("TTS_MODEL", "sonic-3")
-    tts_voice: str = os.getenv("TTS_VOICE", "f786b574-daa5-4673-aa0c-cbe3e8534c02")
+    # Agent accent: american | british | indian. Each maps to a Cartesia voice ID.
+    # Find IDs with: python scripts/list_voices.py british
+    accent: str = os.getenv("ACCENT", "american").strip().lower()
+    _voice_default: str = os.getenv("TTS_VOICE", "f786b574-daa5-4673-aa0c-cbe3e8534c02")
+    voice_american: str = os.getenv("TTS_VOICE_AMERICAN", "")
+    voice_british: str = os.getenv("TTS_VOICE_BRITISH", "")
+    voice_indian: str = os.getenv("TTS_VOICE_INDIAN", "")
     deepgram_tts_model: str = os.getenv("DEEPGRAM_TTS_MODEL", "aura-2-thalia-en")
 
     # Turn-taking (Phase 4 compares these)
@@ -75,6 +84,26 @@ class AppConfig:
     run_label: str = os.getenv("RUN_LABEL", "baseline")
 
     @property
+    def tts_voice(self) -> str:
+        """Voice for the chosen accent. American falls back to TTS_VOICE; others must be set,
+        because silently using an American voice for ACCENT=british would be misleading."""
+        if self.accent not in ACCENTS:
+            raise SystemExit(f"ACCENT must be one of {', '.join(ACCENTS)}, got {self.accent!r}")
+        voice = {"american": self.voice_american or self._voice_default,
+                 "british": self.voice_british, "indian": self.voice_indian}[self.accent]
+        if not voice:
+            raise SystemExit(f"Set TTS_VOICE_{self.accent.upper()} in .env. "
+                             f"Find one with: python scripts/list_voices.py {self.accent}")
+        return voice
+
+    def _voice_or_none(self) -> str | None:
+        # The web app also snapshots config but never speaks; don't crash it over a voice.
+        try:
+            return self.tts_voice if self.tts_provider == "cartesia" else None
+        except SystemExit:
+            return None
+
+    @property
     def db_path(self) -> Path:
         return self.data_dir / "voice_traces.db"
 
@@ -84,7 +113,8 @@ class AppConfig:
             "stt_model": self.stt_model, "stt_language": self.stt_language,
             "llm_model": self.llm_model, "tts_provider": self.tts_provider,
             "tts_model": self.tts_model if self.tts_provider == "cartesia" else self.deepgram_tts_model,
-            "tts_voice": self.tts_voice, "turn_detection": self.turn_detection,
+            "accent": self.accent, "tts_voice": self._voice_or_none(),
+            "turn_detection": self.turn_detection,
             "allow_interruptions": self.allow_interruptions, "run_label": self.run_label,
             "min_endpointing_delay": self.min_endpointing_delay, "max_endpointing_delay": self.max_endpointing_delay,
             "preemptive_generation": self.preemptive_generation,
